@@ -1,0 +1,56 @@
+:root {
+  /* Core Surfaces */
+  --bg-void: #090a0f;
+  --bg-base: #0e1017;
+  --bg-surface: #151822;
+  --bg-elevated: #1d2230;
+  --bg-hover: #252b3d;
+
+  /* Borders */
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  /* Text */
+  --text-primary: #f3f5fa;
+  --text-secondary: #a7b0c4;
+  --text-muted: #6e7891;
+
+  /* Brand & Semantic Colors (2045 Time of the Red) */
+  --red-500: #e6192e;
+  --red-400: #ff3b4f;
+  --red-glow: rgba(230, 25, 46, 0.24);
+  --yellow-500: #fcee0a;
+  --yellow-glow: rgba(252, 238, 10, 0.22);
+  --cyan-400: #00e5ff;
+  --green-400: #22e58b;
+
+  /* Era-aware Dynamic Accents */
+  --accent-primary: var(--red-500);
+  --accent-primary-hover: var(--red-400);
+  --accent-on-primary: #ffffff;
+  --accent-glow: var(--red-glow);
+  --accent-secondary: var(--cyan-400);
+  --accent-border: rgba(230, 25, 46, 0.48);
+
+  /* Typography */
+  --font-display: 'Chakra Petch', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Layout */
+  --header-height: 60px;
+  --sidebar-width: 244px;
+  --mobile-nav-height: 66px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+}
+
+/* Subtle Era Shift: 2070s Edgerunners Mission Kit */
+:root[data-era='2070s'] {
+  --accent-primary: var(--yellow-500);
+  --accent-primary-hover: #fff44f;
+  --accent-on-primary: #090a0f;
+  --accent-glow: var(--yellow-glow);
+  --accent-secondary: #00f0ff;
+  --accent-border: rgba(252, 238, 10, 0.55);
+}

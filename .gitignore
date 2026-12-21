@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-ssr/
+coverage/
+*.local
+
+# Cache & temp
+.vite/
+.eslintcache
+*.tsbuildinfo
+
+# Local SQLite database dumps
+*.sqlite
+*.sqlite3
+*.db
+
+# Editor & OS
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea/
