@@ -1,37 +1,60 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
+import { createInMemoryStore } from '@db/index';
+import { DatabaseProvider } from '@ui/context/DatabaseContext';
 import { AppRoutes } from './App';
-import { EraProvider } from '@ui/context/EraContext';
 
 function renderApp(initialEntries: string[] = ['/']) {
+  const store = createInMemoryStore();
   return render(
-    <EraProvider>
+    <DatabaseProvider store={store}>
       <MemoryRouter initialEntries={initialEntries}>
         <AppRoutes />
       </MemoryRouter>
-    </EraProvider>,
+    </DatabaseProvider>,
   );
 }
 
-describe('RED_Deck App Shell & Era System', () => {
-  it('renders Characters landing page in 2045 era by default', () => {
+describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
+  it('renders Characters landing page with unified red 2077 interface and no developer jargon', async () => {
     renderApp();
 
     expect(screen.getByRole('heading', { name: /Personagens & Fichas/i })).toBeInTheDocument();
-    expect(document.documentElement.dataset.era).toBe('2045');
-    expect(screen.getByRole('button', { name: /2045 RED/i })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText(/SQLite/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Sistema Online/i)).not.toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByText(/Nenhum Edgerunner Encontrado/i)).toBeInTheDocument();
+    });
   });
 
-  it('toggles between 2045 and 2070s Edgerunners visual themes and context', () => {
-    renderApp(['/creator']);
+  it('creates, duplicates, and deletes a 2077 character with Neuroport included', async () => {
+    renderApp();
 
-    expect(screen.queryByText(/NEUROPORT FREE/i)).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Novo Personagem/i })).toBeEnabled();
+    });
 
-    fireEvent.click(screen.getByRole('button', { name: /2070s CEMK/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Novo Personagem/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Ex: V, Lucy, David/i), {
+      target: { value: 'Maine' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Criar Personagem/i }));
 
-    expect(document.documentElement.dataset.era).toBe('2070s');
-    expect(screen.getByText(/NEUROPORT FREE/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Maine' })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Duplicar Maine/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Maine (Cópia)' })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Excluir Maine \(Cópia\)/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: 'Maine (Cópia)' })).not.toBeInTheDocument();
+    });
   });
 
   it('navigates across all primary sections', () => {
@@ -39,6 +62,7 @@ describe('RED_Deck App Shell & Era System', () => {
 
     fireEvent.click(screen.getAllByRole('link', { name: /Criador/i })[0]);
     expect(screen.getByRole('heading', { name: /Criador de Personagens/i })).toBeInTheDocument();
+    expect(screen.getByText(/Neuroport gratuito na criação/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole('link', { name: /Compêndio/i })[0]);
     expect(screen.getByRole('heading', { name: /Compêndio RED/i })).toBeInTheDocument();

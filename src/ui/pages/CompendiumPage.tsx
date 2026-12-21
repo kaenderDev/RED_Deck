@@ -1,20 +1,18 @@
 import { COMPENDIUM_CATEGORIES } from '@data/index';
 import { BookOpen } from 'lucide-react';
+import { SETTING_INFO } from '@rules/index';
 import { HudCard } from '@ui/components/HudCard';
-import { useEra } from '@ui/context/EraContext';
 
 export function CompendiumPage() {
-  const { eraMeta } = useEra();
-
   return (
     <section>
       <div className="page-header">
         <div>
-          <p className="page-eyebrow">Base de Referência · {eraMeta.shortLabel}</p>
+          <p className="page-eyebrow">{SETTING_INFO.yearLabel}</p>
           <h1 className="page-title">Compêndio RED</h1>
           <p className="page-subtitle">
-            Catálogo pesquisável de regras, equipamentos, cyberware e quickhacks extraídos do Core
-            Rulebook v1.22 e do Cyberpunk: Edgerunners Mission Kit.
+            Consulte rapidamente Roles, perícias, armas Power/Smart/Tech, cyberware, Neuroport,
+            Quickhacks e tabelas de ferimentos críticos.
           </p>
         </div>
       </div>
@@ -24,7 +22,7 @@ export function CompendiumPage() {
           <HudCard
             key={category.id}
             title={category.name}
-            badge={category.eraSupport.join(' / ')}
+            badge={category.tag}
             icon={<BookOpen size={17} aria-hidden="true" />}
           >
             {category.description}

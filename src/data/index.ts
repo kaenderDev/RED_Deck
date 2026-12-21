@@ -1,51 +1,45 @@
-import type { Era } from '@rules/index';
-
 export interface CompendiumCategorySummary {
   id: string;
   name: string;
   description: string;
-  eraSupport: Era[];
+  tag: string;
 }
 
-/**
- * Placeholder categories for the Compendium shell.
- * Full Core v1.22 and CEMK 2070s datasets are implemented in Issues #4 and #5.
- */
 export const COMPENDIUM_CATEGORIES: CompendiumCategorySummary[] = [
   {
     id: 'roles',
-    name: 'Roles & Role Abilities',
-    description: '10 Roles do livro básico + Role Tweaks da era 2070s.',
-    eraSupport: ['2045', '2070s'],
+    name: 'Roles & Habilidades',
+    description: 'As 10 Roles de Night City com todas as habilidades e recursos de 2077.',
+    tag: '10 Roles',
   },
   {
     id: 'skills',
     name: 'Perícias (Skills)',
-    description: '66 perícias organizadas por categoria e multiplicador de custo (x1 / x2).',
-    eraSupport: ['2045', '2070s'],
+    description: 'Todas as perícias organizadas por categoria e custo de evolução.',
+    tag: '66 Perícias',
   },
   {
     id: 'weapons',
     name: 'Armas, Munições & Rebuilds',
-    description: 'Tabelas de DV por distância, armaduras SP e Rebuilds Power, Smart e Tech.',
-    eraSupport: ['2045', '2070s'],
+    description: 'Tabelas de alcance, armaduras SP e armas Power, Smart e Tech.',
+    tag: 'Arsenal',
   },
   {
     id: 'cyberware',
     name: 'Cyberware & Neuroport',
-    description: 'Implantes por categoria, Option Slots, Humanity Loss, Neuroport e Sandevistan.',
-    eraSupport: ['2045', '2070s'],
+    description: 'Implantes por categoria, slots de opção, Neuroport, Mantis Blades e Sandevistan.',
+    tag: 'Cromos',
   },
   {
     id: 'netrunning',
     name: 'Netrunning & Quickhacks',
-    description: 'Cyberdecks, Programas, Black ICE e os 11 Quickhacks oficiais do CEMK.',
-    eraSupport: ['2045', '2070s'],
+    description: 'Cyberdecks, programas, Black ICE e todos os 11 Quickhacks de Night City.',
+    tag: 'A Rede',
   },
   {
     id: 'injuries',
     name: 'Ferimentos Críticos & Trauma',
-    description: 'Tabelas de Cabeça e Corpo, Quick Fix, Treatment e Humanity Loss & Gain.',
-    eraSupport: ['2045', '2070s'],
+    description: 'Tabelas de Cabeça e Corpo, estabilização, tratamento e perda/ganho de Humanidade.',
+    tag: 'Trauma',
   },
 ];

@@ -1,7 +1,6 @@
-import { BookOpen, Crosshair, Database, UserPlus, Users } from 'lucide-react';
+import { BookOpen, Crosshair, UserPlus, Users } from 'lucide-react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
-import { EraToggle } from '@ui/components/EraToggle';
-import { useEra } from '@ui/context/EraContext';
+import { SETTING_INFO } from '@rules/index';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Personagens', icon: Users, end: true },
@@ -11,8 +10,6 @@ const NAV_ITEMS = [
 ] as const;
 
 export function AppShell() {
-  const { eraMeta } = useEra();
-
   return (
     <div className="app-shell">
       <header className="app-header">
@@ -24,11 +21,11 @@ export function AppShell() {
             <span className="brand-name">
               RED<span>_Deck</span>
             </span>
-            <span className="brand-sub">{eraMeta.label}</span>
+            <span className="brand-sub">{SETTING_INFO.yearLabel}</span>
           </span>
         </Link>
 
-        <EraToggle />
+        <span className="header-setting-tag">2077</span>
       </header>
 
       <div className="app-body">
@@ -47,21 +44,9 @@ export function AppShell() {
             ))}
           </nav>
 
-          <div className="sidebar-status">
-            <div className="status-row">
-              <span>
-                <span className="status-dot" aria-hidden="true" />
-                Sistema Online
-              </span>
-              <span className="hud-badge">{eraMeta.badge}</span>
-            </div>
-            <div className="status-row">
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-                <Database size={13} aria-hidden="true" />
-                SQLite Local
-              </span>
-              <span>v0.1</span>
-            </div>
+          <div className="sidebar-footer">
+            <span className="sidebar-footer-title">Cyberpunk RED</span>
+            <span className="sidebar-footer-sub">{SETTING_INFO.yearLabel}</span>
           </div>
         </aside>
 

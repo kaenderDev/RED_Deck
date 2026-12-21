@@ -1,5 +1,5 @@
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { EraProvider } from '@ui/context/EraContext';
+import { DatabaseProvider } from '@ui/context/DatabaseContext';
 import { AppShell } from '@ui/layout/AppShell';
 import { CharactersPage } from '@ui/pages/CharactersPage';
 import { CombatPage } from '@ui/pages/CombatPage';
@@ -22,10 +22,10 @@ export function AppRoutes() {
 
 export function App() {
   return (
-    <EraProvider>
+    <DatabaseProvider>
       <HashRouter>
         <AppRoutes />
       </HashRouter>
-    </EraProvider>
+    </DatabaseProvider>
   );
 }

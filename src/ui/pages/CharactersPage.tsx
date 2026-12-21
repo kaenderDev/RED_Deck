@@ -1,68 +1,479 @@
-import { Cpu, Database, Plus, Shield } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import { HudCard } from '@ui/components/HudCard';
-import { useEra } from '@ui/context/EraContext';
+import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  Copy,
+  Download,
+  FolderPlus,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+  Users,
+} from 'lucide-react';
+import { ALL_ROLE_NAMES, type RoleName } from '@db/index';
+import { SETTING_INFO } from '@rules/index';
+import { useDatabase } from '@ui/context/DatabaseContext';
 
 export function CharactersPage() {
-  const { era, eraMeta } = useEra();
+  const { store, ready, error, revision, notifyMutation, exportSqliteFile, importSqliteFile } =
+    useDatabase();
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [search, setSearch] = useState('');
+  const [campaignFilter, setCampaignFilter] = useState<string>('all');
+
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [newHandle, setNewHandle] = useState('');
+  const [newRole, setNewRole] = useState<RoleName>('Solo');
+  const [newCampaignId, setNewCampaignId] = useState<string>('');
+
+  const [showFolderForm, setShowFolderForm] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
+
+  const [feedback, setFeedback] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
+
+  const campaigns = useMemo(() => {
+    void revision;
+    return ready ? store.campaigns.list() : [];
+  }, [ready, revision, store]);
+
+  const characters = useMemo(() => {
+    void revision;
+    if (!ready) return [];
+    return store.characters.list({
+      campaignId: campaignFilter,
+      search,
+    });
+  }, [ready, revision, store, campaignFilter, search]);
+
+  const campaignNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of campaigns) {
+      map.set(c.id, c.name);
+    }
+    return map;
+  }, [campaigns]);
+
+  async function handleCreateCharacter(event: FormEvent) {
+    event.preventDefault();
+    setFeedback(null);
+    try {
+      const created = await store.characters.create({
+        handle: newHandle,
+        primaryRole: newRole,
+        era: '2070s',
+        campaignId: newCampaignId || null,
+      });
+      setNewHandle('');
+      setShowCreateForm(false);
+      notifyMutation();
+      setFeedback({
+        kind: 'info',
+        text: `Personagem "${created.handle}" criado.`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Não foi possível criar o personagem.',
+      });
+    }
+  }
+
+  async function handleCreateFolder(event: FormEvent) {
+    event.preventDefault();
+    setFeedback(null);
+    try {
+      const created = await store.campaigns.create({
+        name: newFolderName,
+        era: '2070s',
+      });
+      setNewFolderName('');
+      setShowFolderForm(false);
+      setCampaignFilter(created.id);
+      notifyMutation();
+      setFeedback({ kind: 'info', text: `Pasta "${created.name}" criada.` });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Não foi possível criar a pasta.',
+      });
+    }
+  }
+
+  async function handleDeleteFolder(folderId: string, folderName: string) {
+    setFeedback(null);
+    await store.campaigns.delete(folderId);
+    if (campaignFilter === folderId) {
+      setCampaignFilter('all');
+    }
+    notifyMutation();
+    setFeedback({
+      kind: 'info',
+      text: `Pasta "${folderName}" removida. As fichas foram mantidas.`,
+    });
+  }
+
+  async function handleDuplicate(id: string) {
+    setFeedback(null);
+    const copy = await store.characters.duplicate(id);
+    notifyMutation();
+    setFeedback({ kind: 'info', text: `Cópia "${copy.handle}" criada.` });
+  }
+
+  async function handleMove(id: string, targetCampaignId: string) {
+    setFeedback(null);
+    await store.characters.moveToCampaign(id, targetCampaignId || null);
+    notifyMutation();
+  }
+
+  async function handleDelete(id: string, handle: string) {
+    setFeedback(null);
+    await store.characters.delete(id);
+    notifyMutation();
+    setFeedback({ kind: 'info', text: `Personagem "${handle}" removido.` });
+  }
+
+  async function handleImportChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setFeedback(null);
+    try {
+      await importSqliteFile(file);
+      setFeedback({
+        kind: 'info',
+        text: `Backup "${file.name}" importado com sucesso.`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Não foi possível importar o backup.',
+      });
+    }
+  }
 
   return (
     <section>
       <div className="page-header">
         <div>
-          <p className="page-eyebrow">{eraMeta.subtitle}</p>
+          <p className="page-eyebrow">{SETTING_INFO.subtitle}</p>
           <h1 className="page-title">Personagens &amp; Fichas</h1>
           <p className="page-subtitle">
-            Gerencie seus Edgerunners, organize campanhas em pastas e acompanhe HP, armadura,
-            cyberware e humanidade em tempo real.
+            Gerencie seus Edgerunners, organize campanhas em pastas e faça backup dos dados da sua
+            mesa.
           </p>
         </div>
 
-        <Link to="/creator" className="btn-primary">
-          <Plus size={16} aria-hidden="true" />
-          Novo Personagem
-        </Link>
-      </div>
+        <div className="header-actions">
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={!ready}
+            onClick={() => {
+              setShowFolderForm((v) => !v);
+              setShowCreateForm(false);
+            }}
+          >
+            <FolderPlus size={15} aria-hidden="true" />
+            Nova Pasta
+          </button>
 
-      <div className="hud-banner">
-        <div>
-          <strong>Era Ativa: {eraMeta.label}.</strong>{' '}
-          {era === '2070s'
-            ? 'Modo Edgerunners ativado: suporte a Neuroport gratuito na criação, Quickhacking e armas Power/Smart/Tech.'
-            : 'Modo clássico 2045 ativado: regras do Cyberpunk RED Core Rulebook v1.22.'}
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={!ready}
+            onClick={() => {
+              setShowCreateForm((v) => !v);
+              setShowFolderForm(false);
+            }}
+          >
+            <Plus size={16} aria-hidden="true" />
+            Novo Personagem
+          </button>
         </div>
-        <span className="hud-badge">{eraMeta.badge}</span>
       </div>
 
-      <div className="hud-grid">
-        <HudCard
-          title="Nenhum Edgerunner Salvo"
-          badge="Issue #2"
-          icon={<Database size={18} aria-hidden="true" />}
+      {(error || feedback) && (
+        <div
+          className={`hud-banner${error || feedback?.kind === 'error' ? ' is-error' : ''}`}
+          role="status"
         >
-          A camada de persistência leve em SQLite no navegador será conectada na próxima etapa para
-          armazenar fichas, pastas e exportar arquivos <code>.sqlite</code> ou <code>.json</code>{' '}
-          para a mesa.
-        </HudCard>
+          <span>{error ?? feedback?.text}</span>
+        </div>
+      )}
 
-        <HudCard
-          title="Motor Interlock Pronto"
-          badge="Issue #3"
-          icon={<Shield size={18} aria-hidden="true" />}
-        >
-          STATs, HP derivado, estados de ferimento (Seriously/Mortally Wounded), ablação de SP e
-          cálculo automático de Humanidade e EMP efetivo.
-        </HudCard>
+      {showCreateForm && (
+        <form className="hud-panel form-panel" onSubmit={handleCreateCharacter}>
+          <div className="hud-card-header">
+            <h2 className="hud-card-title">Novo Edgerunner</h2>
+            <span className="hud-badge">Neuroport Incluso</span>
+          </div>
 
-        <HudCard
-          title="Suporte Edgerunners 2070s"
-          badge="DLC CEMK"
-          icon={<Cpu size={18} aria-hidden="true" />}
+          <div className="form-grid">
+            <label className="form-field">
+              <span>Handle (Codinome)</span>
+              <input
+                type="text"
+                required
+                placeholder="Ex: V, Lucy, David..."
+                value={newHandle}
+                onChange={(e) => setNewHandle(e.target.value)}
+              />
+            </label>
+
+            <label className="form-field">
+              <span>Role Inicial (Rank 4)</span>
+              <select value={newRole} onChange={(e) => setNewRole(e.target.value as RoleName)}>
+                {ALL_ROLE_NAMES.map((role) => (
+                  <option key={role} value={role}>
+                    {role}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="form-field">
+              <span>Pasta / Campanha</span>
+              <select value={newCampaignId} onChange={(e) => setNewCampaignId(e.target.value)}>
+                <option value="">Sem pasta</option>
+                {campaigns.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="form-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setShowCreateForm(false)}
+            >
+              Cancelar
+            </button>
+            <button type="submit" className="btn-primary">
+              Criar Personagem
+            </button>
+          </div>
+        </form>
+      )}
+
+      {showFolderForm && (
+        <form className="hud-panel form-panel" onSubmit={handleCreateFolder}>
+          <div className="hud-card-header">
+            <h2 className="hud-card-title">Nova Pasta / Campanha</h2>
+          </div>
+
+          <div className="form-grid">
+            <label className="form-field">
+              <span>Nome da Pasta</span>
+              <input
+                type="text"
+                required
+                placeholder="Ex: Mesa Night City"
+                value={newFolderName}
+                onChange={(e) => setNewFolderName(e.target.value)}
+              />
+            </label>
+          </div>
+
+          <div className="form-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setShowFolderForm(false)}
+            >
+              Cancelar
+            </button>
+            <button type="submit" className="btn-primary">
+              Criar Pasta
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="toolbar">
+        <label className="search-box">
+          <Search size={15} aria-hidden="true" />
+          <input
+            type="search"
+            aria-label="Buscar personagens"
+            placeholder="Buscar por handle ou role..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
+
+        <select
+          className="toolbar-select"
+          aria-label="Filtrar por pasta"
+          value={campaignFilter}
+          onChange={(e) => setCampaignFilter(e.target.value)}
         >
-          Alterne entre 2045 e 2070s no topo a qualquer momento para visualizar a identidade visual
-          da DLC Edgerunners Mission Kit.
-        </HudCard>
+          <option value="all">Todas as pastas</option>
+          <option value="unassigned">Sem pasta</option>
+          {campaigns.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+
+        <div className="toolbar-db-actions">
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={!ready}
+            onClick={exportSqliteFile}
+            title="Baixar backup completo da mesa"
+          >
+            <Download size={15} aria-hidden="true" />
+            Exportar Backup
+          </button>
+
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={!ready}
+            onClick={() => fileInputRef.current?.click()}
+            title="Carregar backup salvo da mesa"
+          >
+            <Upload size={15} aria-hidden="true" />
+            Importar Backup
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".sqlite,.sqlite3,.db,application/x-sqlite3"
+            hidden
+            onChange={handleImportChange}
+          />
+        </div>
       </div>
+
+      {campaigns.length > 0 && (
+        <div className="folder-chips" aria-label="Pastas de campanha">
+          <button
+            type="button"
+            className={`folder-chip${campaignFilter === 'all' ? ' active' : ''}`}
+            onClick={() => setCampaignFilter('all')}
+          >
+            Todos
+          </button>
+          {campaigns.map((c) => (
+            <span key={c.id} className={`folder-chip${campaignFilter === c.id ? ' active' : ''}`}>
+              <button
+                type="button"
+                className="folder-chip-label"
+                onClick={() => setCampaignFilter(c.id)}
+              >
+                {c.name}
+              </button>
+              <button
+                type="button"
+                className="folder-chip-delete"
+                aria-label={`Remover pasta ${c.name}`}
+                onClick={() => handleDeleteFolder(c.id, c.name)}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {!ready ? (
+        <div className="hud-card">
+          <p className="hud-card-body">Carregando fichas...</p>
+        </div>
+      ) : characters.length === 0 ? (
+        <div className="hud-card empty-state">
+          <Users size={26} aria-hidden="true" />
+          <h3>Nenhum Edgerunner Encontrado</h3>
+          <p className="hud-card-body">
+            Clique em <strong>Novo Personagem</strong> para criar sua primeira ficha ou importe um
+            backup da sua mesa.
+          </p>
+        </div>
+      ) : (
+        <div className="hud-grid">
+          {characters.map((char) => (
+            <article key={char.id} className="hud-card character-card">
+              <div className="hud-card-header">
+                <div>
+                  <h3 className="hud-card-title">{char.handle}</h3>
+                  <p className="char-role-line">
+                    {char.primaryRole} · Rank {char.primaryRoleRank}
+                    {char.campaignId && campaignNameMap.has(char.campaignId)
+                      ? ` · ${campaignNameMap.get(char.campaignId)}`
+                      : ''}
+                  </p>
+                </div>
+                <span className="hud-badge">{char.primaryRole}</span>
+              </div>
+
+              <div className="char-metrics">
+                <div>
+                  <span>HP</span>
+                  <strong>{char.currentHp}</strong>
+                </div>
+                <div>
+                  <span>HUM</span>
+                  <strong>{char.currentHumanity}</strong>
+                </div>
+                <div>
+                  <span>LUCK</span>
+                  <strong>{char.currentLuck}</strong>
+                </div>
+                <div>
+                  <span>EB</span>
+                  <strong>{char.eurobucks}</strong>
+                </div>
+              </div>
+
+              <div className="char-card-footer">
+                <select
+                  className="char-folder-select"
+                  aria-label={`Pasta de ${char.handle}`}
+                  value={char.campaignId ?? ''}
+                  onChange={(e) => handleMove(char.id, e.target.value)}
+                >
+                  <option value="">Sem pasta</option>
+                  {campaigns.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="char-card-actions">
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    title="Duplicar personagem"
+                    aria-label={`Duplicar ${char.handle}`}
+                    onClick={() => handleDuplicate(char.id)}
+                  >
+                    <Copy size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn danger"
+                    title="Excluir personagem"
+                    aria-label={`Excluir ${char.handle}`}
+                    onClick={() => handleDelete(char.id, char.handle)}
+                  >
+                    <Trash2 size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

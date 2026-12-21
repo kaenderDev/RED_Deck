@@ -1,19 +1,17 @@
 import { Activity, Crosshair, Flame, Zap } from 'lucide-react';
+import { SETTING_INFO } from '@rules/index';
 import { HudCard } from '@ui/components/HudCard';
-import { useEra } from '@ui/context/EraContext';
 
 export function CombatPage() {
-  const { era, eraMeta } = useEra();
-
   return (
     <section>
       <div className="page-header">
         <div>
-          <p className="page-eyebrow">Friday Night Firefight · {eraMeta.shortLabel}</p>
+          <p className="page-eyebrow">Friday Night Firefight · {SETTING_INFO.yearLabel}</p>
           <h1 className="page-title">Combate &amp; Encontros</h1>
           <p className="page-subtitle">
-            Rastreador leve de iniciativa, dano, ablação de SP, ferimentos críticos e condições
-            ativas para a mesa de jogo.
+            Acompanhe ordem de iniciativa, vida, ablação de armadura, ferimentos críticos e efeitos
+            ativos durante os tiroteios da mesa.
           </p>
         </div>
       </div>
@@ -24,17 +22,17 @@ export function CombatPage() {
           badge="REF + 1d10"
           icon={<Zap size={18} aria-hidden="true" />}
         >
-          Ordenação automática de jogadores e Mooks/NPCs, com destaque para ações de{' '}
-          {era === '2070s' ? 'Experimental Sandevistan pulando para o topo da fila.' : 'combate.'}
+          Ordenação automática de jogadores e inimigos, com atalho para ativação de Sandevistan
+          saltando direto para o topo da iniciativa.
         </HudCard>
 
         <HudCard
           title="HP, Armadura & Ablação"
-          badge="Auto SP"
+          badge="Dano & SP"
           icon={<Activity size={18} aria-hidden="true" />}
         >
-          Cálculo automático de dano em Cabeça/Corpo, tiros mirados (x2), armas Tech carregadas
-          (metade da SP) e redução automática de Stopping Power.
+          Cálculo automático de dano em Cabeça ou Corpo, tiros mirados (x2), armas Tech carregadas
+          (metade da SP) e desgaste automático de armadura.
         </HudCard>
 
         <HudCard
@@ -42,17 +40,17 @@ export function CombatPage() {
           badge="Duplo 6"
           icon={<Flame size={18} aria-hidden="true" />}
         >
-          Detecção automática em rolagens de dano com aplicação de penalidades e controle de Quick
-          Fix vs Treatment.
+          Detecção automática em rolagens de dano com aplicação de penalidades e controle de
+          estabilização, Quick Fix e tratamento definitivo.
         </HudCard>
 
         <HudCard
-          title="Quickhacks & NET"
-          badge={era === '2070s' ? '2070s Ativo' : 'Core 2045'}
+          title="Quickhacks & A Rede"
+          badge="Netrunning"
           icon={<Crosshair size={18} aria-hidden="true" />}
         >
-          Acompanhamento de efeitos ativos com contagem regressiva de rounds para Overheat, Short
-          Circuit, Slow e ações de Netrunning.
+          Controle de Quickhacks ativos com contagem de turnos para Overheat, Short Circuit, Slow e
+          invasões de Neuroport.
         </HudCard>
       </div>
     </section>

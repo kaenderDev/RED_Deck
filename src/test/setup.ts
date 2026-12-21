@@ -41,5 +41,4 @@ ensureLocalStorage();
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
-  document.documentElement.dataset.era = '2045';
 });
