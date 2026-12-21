@@ -10,7 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import { ALL_ROLE_NAMES, type RoleName } from '@db/index';
-import { SETTING_INFO } from '@rules/index';
+import { calculateWoundState, SETTING_INFO } from '@rules/index';
 import { useDatabase } from '@ui/context/DatabaseContext';
 
 export function CharactersPage() {
@@ -400,78 +400,90 @@ export function CharactersPage() {
         </div>
       ) : (
         <div className="hud-grid">
-          {characters.map((char) => (
-            <article key={char.id} className="hud-card character-card">
-              <div className="hud-card-header">
-                <div>
-                  <h3 className="hud-card-title">{char.handle}</h3>
-                  <p className="char-role-line">
-                    {char.primaryRole} · Rank {char.primaryRoleRank}
-                    {char.campaignId && campaignNameMap.has(char.campaignId)
-                      ? ` · ${campaignNameMap.get(char.campaignId)}`
-                      : ''}
-                  </p>
+          {characters.map((char) => {
+            const wound = calculateWoundState({
+              currentHp: char.currentHp,
+              maxHp: char.maxHp,
+            });
+            return (
+              <article key={char.id} className="hud-card character-card">
+                <div className="hud-card-header">
+                  <div>
+                    <h3 className="hud-card-title">{char.handle}</h3>
+                    <p className="char-role-line">
+                      {char.primaryRole} · Rank {char.primaryRoleRank}
+                      {char.campaignId && campaignNameMap.has(char.campaignId)
+                        ? ` · ${campaignNameMap.get(char.campaignId)}`
+                        : ''}
+                    </p>
+                  </div>
+                  <span className="hud-badge">
+                    {wound.state === 'uninjured' || wound.state === 'lightly_wounded'
+                      ? char.primaryRole
+                      : wound.label}
+                  </span>
                 </div>
-                <span className="hud-badge">{char.primaryRole}</span>
-              </div>
 
-              <div className="char-metrics">
-                <div>
-                  <span>HP</span>
-                  <strong>{char.currentHp}</strong>
+                <div className="char-metrics">
+                  <div>
+                    <span>HP</span>
+                    <strong>
+                      {char.currentHp}/{char.maxHp}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>HUM</span>
+                    <strong>{char.currentHumanity}</strong>
+                  </div>
+                  <div>
+                    <span>LUCK</span>
+                    <strong>{char.currentLuck}</strong>
+                  </div>
+                  <div>
+                    <span>EB</span>
+                    <strong>{char.eurobucks}</strong>
+                  </div>
                 </div>
-                <div>
-                  <span>HUM</span>
-                  <strong>{char.currentHumanity}</strong>
-                </div>
-                <div>
-                  <span>LUCK</span>
-                  <strong>{char.currentLuck}</strong>
-                </div>
-                <div>
-                  <span>EB</span>
-                  <strong>{char.eurobucks}</strong>
-                </div>
-              </div>
 
-              <div className="char-card-footer">
-                <select
-                  className="char-folder-select"
-                  aria-label={`Pasta de ${char.handle}`}
-                  value={char.campaignId ?? ''}
-                  onChange={(e) => handleMove(char.id, e.target.value)}
-                >
-                  <option value="">Sem pasta</option>
-                  {campaigns.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-
-                <div className="char-card-actions">
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    title="Duplicar personagem"
-                    aria-label={`Duplicar ${char.handle}`}
-                    onClick={() => handleDuplicate(char.id)}
+                <div className="char-card-footer">
+                  <select
+                    className="char-folder-select"
+                    aria-label={`Pasta de ${char.handle}`}
+                    value={char.campaignId ?? ''}
+                    onChange={(e) => handleMove(char.id, e.target.value)}
                   >
-                    <Copy size={15} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn danger"
-                    title="Excluir personagem"
-                    aria-label={`Excluir ${char.handle}`}
-                    onClick={() => handleDelete(char.id, char.handle)}
-                  >
-                    <Trash2 size={15} aria-hidden="true" />
-                  </button>
+                    <option value="">Sem pasta</option>
+                    {campaigns.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div className="char-card-actions">
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      title="Duplicar personagem"
+                      aria-label={`Duplicar ${char.handle}`}
+                      onClick={() => handleDuplicate(char.id)}
+                    >
+                      <Copy size={15} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn danger"
+                      title="Excluir personagem"
+                      aria-label={`Excluir ${char.handle}`}
+                      onClick={() => handleDelete(char.id, char.handle)}
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       )}
     </section>

@@ -1,4 +1,4 @@
-import type { Era } from '@rules/index';
+import { calculateMaxHp, type Era } from '@rules/index';
 import type { BindParams } from 'sql.js';
 import type { RedDeckDatabase } from './sqliteClient';
 import {
@@ -50,10 +50,6 @@ function parseJsonObject(raw: unknown): Record<string, unknown> {
   } catch {
     return {};
   }
-}
-
-function calcInitialMaxHp(body: number, will: number): number {
-  return 10 + 5 * Math.ceil((body + will) / 2);
 }
 
 export class CampaignRepository {
@@ -202,6 +198,14 @@ export class CharacterRepository {
           (SELECT r.rank FROM character_roles r WHERE r.character_id = c.id AND r.is_primary = 1 LIMIT 1),
           4
         ) AS primary_role_rank,
+        COALESCE(
+          (SELECT s.base_value + s.temp_modifier FROM character_stats s WHERE s.character_id = c.id AND s.stat_key = 'BODY' LIMIT 1),
+          5
+        ) AS effective_body,
+        COALESCE(
+          (SELECT s.base_value + s.temp_modifier FROM character_stats s WHERE s.character_id = c.id AND s.stat_key = 'WILL' LIMIT 1),
+          5
+        ) AS effective_will,
         c.current_hp,
         c.current_luck,
         c.current_humanity,
@@ -225,6 +229,7 @@ export class CharacterRepository {
       primaryRole: row.primary_role as RoleName,
       primaryRoleRank: Number(row.primary_role_rank ?? 4),
       currentHp: Number(row.current_hp),
+      maxHp: calculateMaxHp(Number(row.effective_body ?? 5), Number(row.effective_will ?? 5)),
       currentLuck: Number(row.current_luck),
       currentHumanity: Number(row.current_humanity),
       eurobucks: Number(row.eurobucks),
@@ -454,7 +459,7 @@ export class CharacterRepository {
     };
 
     const era: Era = input.era ?? '2070s';
-    const initialHp = calcInitialMaxHp(statValues.BODY, statValues.WILL);
+    const initialHp = calculateMaxHp(statValues.BODY, statValues.WILL);
     const initialHumanity = statValues.EMP * 10;
     const includeFreeNeuroport = input.includeFreeNeuroport ?? era === '2070s';
 

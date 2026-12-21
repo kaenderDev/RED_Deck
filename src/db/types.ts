@@ -1,19 +1,7 @@
-import type { Era } from '@rules/index';
+import { STAT_KEYS, type Era, type StatKey } from '@rules/index';
 
-export const ALL_STAT_KEYS = [
-  'INT',
-  'REF',
-  'DEX',
-  'TECH',
-  'COOL',
-  'WILL',
-  'LUCK',
-  'MOVE',
-  'BODY',
-  'EMP',
-] as const;
-
-export type StatKey = (typeof ALL_STAT_KEYS)[number];
+export const ALL_STAT_KEYS = STAT_KEYS;
+export type { StatKey };
 
 export const ALL_ROLE_NAMES = [
   'Rockerboy',
@@ -201,6 +189,7 @@ export interface CharacterSummary {
   primaryRole: RoleName;
   primaryRoleRank: number;
   currentHp: number;
+  maxHp: number;
   currentLuck: number;
   currentHumanity: number;
   eurobucks: number;
