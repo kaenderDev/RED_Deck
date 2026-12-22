@@ -19,6 +19,7 @@ export interface RoleDefinition {
   abilityName: string;
   summary: string;
   abilitySummary: string;
+  edgerunners2077Notes?: string;
   source: CompendiumSource;
 }
 
@@ -73,6 +74,7 @@ export interface WeaponDefinition {
   hands: 1 | 2;
   concealable: boolean;
   autofireMultiplier?: 3 | 4;
+  rebuildClass?: 'power' | 'smart' | 'tech';
   cost: number;
   priceCategory: PriceCategory;
   notes?: string;
@@ -190,5 +192,48 @@ export interface CriticalInjuryDefinition {
   quickFix: string;
   treatment: string;
   deathSavePenaltyDelta: number;
+  source: CompendiumSource;
+}
+
+export type QuickhackTier = 'Simple' | 'Standard' | 'Difficult' | 'Advanced';
+
+export interface QuickhackDefinition {
+  id: string;
+  name: string;
+  tier: QuickhackTier;
+  dv: 6 | 8 | 10 | 12;
+  requiredInterfaceRank: 1 | 2 | 3 | 4;
+  effect: string;
+  source: CompendiumSource;
+}
+
+export interface WeaponRebuildDefinition {
+  id: string;
+  name: string;
+  rebuildType: 'power' | 'smart' | 'tech';
+  slotsRequired: number;
+  eligibleWeapons: string;
+  cost: number;
+  priceCategory: PriceCategory;
+  effect: string;
+  source: CompendiumSource;
+}
+
+export interface LifepathTableEntry {
+  roll: number;
+  value: string;
+  secondary?: string;
+}
+
+export interface PregenCharacterTemplate {
+  id: string;
+  handle: string;
+  realName: string;
+  role: RoleName;
+  roleRank: number;
+  summary: string;
+  stats: Record<StatKey, number>;
+  signatureGear: string[];
+  signatureCyberware: string[];
   source: CompendiumSource;
 }

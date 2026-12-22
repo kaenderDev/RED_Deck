@@ -68,6 +68,9 @@ describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
     expect(screen.getByRole('heading', { name: /Compêndio RED/i })).toBeInTheDocument();
     expect(screen.getByText('Combat Awareness')).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('tab', { name: /Quickhacks/i }));
+    expect(screen.getByText('Synapse Burnout')).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('tab', { name: /Ferimentos Críticos/i }));
     fireEvent.change(screen.getByLabelText(/Buscar no compêndio/i), {
       target: { value: 'Broken Ribs' },

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { validateCompletePackageStats } from '@rules/index';
 import {
   COMPENDIUM,
+  EDGERUNNERS_CYBERWARE,
+  EDGERUNNERS_WEAPONS,
   getCriticalInjuryByRoll,
+  getQuickhacksByTier,
+  getQuickhacksForInterfaceRank,
   getRoleByName,
   getSkillById,
   getWeaponRangeDv,
@@ -83,12 +88,66 @@ describe('Core Rulebook v1.22 Compendium Data Integrity', () => {
   });
 
   it('provides weapons, armors, cyberdecks, programs, hardware, gear, and street drugs', () => {
-    expect(COMPENDIUM.weapons.length).toBeGreaterThanOrEqual(15);
+    expect(COMPENDIUM.weapons.length).toBeGreaterThanOrEqual(25);
     expect(COMPENDIUM.armors.length).toBeGreaterThanOrEqual(9);
     expect(COMPENDIUM.cyberdecks).toHaveLength(3);
     expect(COMPENDIUM.programs.length).toBeGreaterThanOrEqual(20);
     expect(COMPENDIUM.cyberdeckHardware.length).toBeGreaterThanOrEqual(6);
-    expect(COMPENDIUM.gear.length).toBeGreaterThanOrEqual(15);
+    expect(COMPENDIUM.gear.length).toBeGreaterThanOrEqual(16);
     expect(COMPENDIUM.streetDrugs).toHaveLength(5);
+  });
+});
+
+describe('Edgerunners Mission Kit (2077) Compendium Data Integrity', () => {
+  it('contains all 10 official 2077 Cyberware items including Neuroport and Experimental Sandevistan', () => {
+    expect(EDGERUNNERS_CYBERWARE).toHaveLength(10);
+
+    const names = EDGERUNNERS_CYBERWARE.map((c) => c.name);
+    expect(names).toContain('Neuroport');
+    expect(names).toContain('Neuroport Cyberdeck Port');
+    expect(names).toContain('Self-ICE');
+    expect(names).toContain('Ex-Disk');
+    expect(names).toContain('Berserk Implant');
+    expect(names).toContain("David's Experimental Sandevistan");
+    expect(names).toContain('Gorilla Arm');
+    expect(names).toContain('Mantis Blade');
+    expect(names).toContain('Monowire');
+    expect(names).toContain('Projectile Launch System');
+  });
+
+  it('contains all 3 Rebuilds and all 10 Exotic 2077 Weapons', () => {
+    expect(COMPENDIUM.weaponRebuilds.map((r) => r.rebuildType).sort()).toEqual([
+      'power',
+      'smart',
+      'tech',
+    ]);
+    expect(EDGERUNNERS_WEAPONS).toHaveLength(10);
+    expect(EDGERUNNERS_WEAPONS.every((w) => Boolean(w.rebuildClass))).toBe(true);
+  });
+
+  it('contains all 11 official Quickhacks unlocked cleanly by Interface Rank 1..4', () => {
+    expect(COMPENDIUM.quickhacks).toHaveLength(11);
+    expect(getQuickhacksByTier('Simple')).toHaveLength(2);
+    expect(getQuickhacksByTier('Standard')).toHaveLength(2);
+    expect(getQuickhacksByTier('Difficult')).toHaveLength(4);
+    expect(getQuickhacksByTier('Advanced')).toHaveLength(3);
+
+    expect(getQuickhacksForInterfaceRank(1)).toHaveLength(2);
+    expect(getQuickhacksForInterfaceRank(2)).toHaveLength(4);
+    expect(getQuickhacksForInterfaceRank(3)).toHaveLength(8);
+    expect(getQuickhacksForInterfaceRank(4)).toHaveLength(11);
+  });
+
+  it('provides 2077 Lifepath tables and valid 62-point pre-generated Edgerunner templates', () => {
+    expect(COMPENDIUM.lifepath2077.culturalOrigins).toHaveLength(11);
+    expect(COMPENDIUM.lifepath2077.friendRelationships).toHaveLength(6);
+    expect(COMPENDIUM.lifepath2077.enemyRelationships).toHaveLength(6);
+    expect(COMPENDIUM.lifepath2077.contactCircles).toHaveLength(10);
+
+    expect(COMPENDIUM.pregenTemplates.length).toBeGreaterThanOrEqual(6);
+    for (const tpl of COMPENDIUM.pregenTemplates) {
+      const check = validateCompletePackageStats(tpl.stats);
+      expect(check.isValid, `Template ${tpl.handle} has invalid STAT distribution`).toBe(true);
+    }
   });
 });

@@ -7,6 +7,7 @@ import {
   RANGE_BANDS,
   SINGLE_SHOT_RANGE_DVS,
   type CompendiumTabId,
+  type QuickhackTier,
   type SkillCategory,
   type WeaponRangeClass,
 } from '@data/index';
@@ -35,6 +36,12 @@ const CYBERWARE_CATEGORY_LABELS: Record<CyberwareCategory, string> = {
   borgware: 'Borgware',
 };
 
+const REBUILD_LABELS: Record<'power' | 'smart' | 'tech', string> = {
+  power: 'Power',
+  smart: 'Smart',
+  tech: 'Tech',
+};
+
 function formatEb(cost: number): string {
   return `${cost.toLocaleString('pt-BR')} eb`;
 }
@@ -44,6 +51,7 @@ export function CompendiumPage() {
   const [query, setQuery] = useState('');
   const [skillCategory, setSkillCategory] = useState<SkillCategory | 'all'>('all');
   const [cyberwareCategory, setCyberwareCategory] = useState<CyberwareCategory | 'all'>('all');
+  const [quickhackTier, setQuickhackTier] = useState<QuickhackTier | 'all'>('all');
   const [injuryLocation, setInjuryLocation] = useState<InjuryLocation | 'all'>('all');
 
   const normalizedQuery = query.trim().toLowerCase();
@@ -54,7 +62,10 @@ export function CompendiumPage() {
   };
 
   const filteredRoles = useMemo(
-    () => COMPENDIUM.roles.filter((r) => matches([r.name, r.abilityName, r.summary, r.abilitySummary])),
+    () =>
+      COMPENDIUM.roles.filter((r) =>
+        matches([r.name, r.abilityName, r.summary, r.abilitySummary, r.edgerunners2077Notes]),
+      ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [normalizedQuery],
   );
@@ -73,7 +84,16 @@ export function CompendiumPage() {
   const filteredWeapons = useMemo(
     () =>
       COMPENDIUM.weapons.filter((w) =>
-        matches([w.name, w.weaponType, w.category, w.damage, w.notes]),
+        matches([w.name, w.weaponType, w.category, w.damage, w.rebuildClass, w.notes]),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [normalizedQuery],
+  );
+
+  const filteredRebuilds = useMemo(
+    () =>
+      COMPENDIUM.weaponRebuilds.filter((r) =>
+        matches([r.name, r.rebuildType, r.eligibleWeapons, r.effect]),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [normalizedQuery],
@@ -103,6 +123,17 @@ export function CompendiumPage() {
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [normalizedQuery, cyberwareCategory],
+  );
+
+  const filteredQuickhacks = useMemo(
+    () =>
+      COMPENDIUM.quickhacks.filter(
+        (q) =>
+          (quickhackTier === 'all' || q.tier === quickhackTier) &&
+          matches([q.name, q.tier, q.effect, `DV${q.dv}`]),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [normalizedQuery, quickhackTier],
   );
 
   const filteredDecks = useMemo(
@@ -156,8 +187,8 @@ export function CompendiumPage() {
           <p className="page-eyebrow">{SETTING_INFO.yearLabel}</p>
           <h1 className="page-title">Compêndio RED</h1>
           <p className="page-subtitle">
-            Consulte rapidamente Roles, perícias, armas, tabelas de alcance, armaduras, cyberware,
-            Netrunning, equipamentos e ferimentos críticos.
+            Consulte rapidamente Roles, perícias, armas Power/Smart/Tech, tabelas de alcance,
+            armaduras, cyberware, Quickhacks, Netrunning e ferimentos críticos.
           </p>
         </div>
       </div>
@@ -226,6 +257,21 @@ export function CompendiumPage() {
           </select>
         )}
 
+        {activeTab === 'quickhacks' && (
+          <select
+            className="toolbar-select"
+            aria-label="Filtrar tier de Quickhack"
+            value={quickhackTier}
+            onChange={(e) => setQuickhackTier(e.target.value as QuickhackTier | 'all')}
+          >
+            <option value="all">Todos os tiers</option>
+            <option value="Simple">Simple (DV6 · Rank 1+)</option>
+            <option value="Standard">Standard (DV8 · Rank 2+)</option>
+            <option value="Difficult">Difficult (DV10 · Rank 3+)</option>
+            <option value="Advanced">Advanced (DV12 · Rank 4+)</option>
+          </select>
+        )}
+
         {activeTab === 'injuries' && (
           <select
             className="toolbar-select"
@@ -250,6 +296,11 @@ export function CompendiumPage() {
               </div>
               <p className="hud-card-body">{role.summary}</p>
               <p className="compendium-meta">{role.abilitySummary}</p>
+              {role.edgerunners2077Notes && (
+                <p className="compendium-meta">
+                  <strong>2077:</strong> {role.edgerunners2077Notes}
+                </p>
+              )}
             </article>
           ))}
         </div>
@@ -317,6 +368,30 @@ export function CompendiumPage() {
             </div>
           </div>
 
+          {filteredRebuilds.length > 0 && (
+            <>
+              <h2 className="compendium-section-title">
+                Rebuilds de Armas 2077 ({filteredRebuilds.length})
+              </h2>
+              <div className="hud-grid">
+                {filteredRebuilds.map((rebuild) => (
+                  <article key={rebuild.id} className="hud-card">
+                    <div className="hud-card-header">
+                      <h3 className="hud-card-title">{rebuild.name}</h3>
+                      <span className="hud-badge">{formatEb(rebuild.cost)}</span>
+                    </div>
+                    <p className="compendium-tags">
+                      <span className="tag-highlight">{REBUILD_LABELS[rebuild.rebuildType]}</span>
+                      <span>{rebuild.slotsRequired} slots</span>
+                    </p>
+                    <p className="compendium-meta">{rebuild.eligibleWeapons}</p>
+                    <p className="hud-card-body">{rebuild.effect}</p>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+
           <h2 className="compendium-section-title">Armas ({filteredWeapons.length})</h2>
           <div className="hud-grid">
             {filteredWeapons.map((weapon) => (
@@ -326,6 +401,9 @@ export function CompendiumPage() {
                   <span className="hud-badge">{weapon.damage}</span>
                 </div>
                 <p className="compendium-tags">
+                  {weapon.rebuildClass && (
+                    <span className="tag-highlight">{REBUILD_LABELS[weapon.rebuildClass]}</span>
+                  )}
                   <span>ROF {weapon.rof}</span>
                   <span>{weapon.hands} mão(s)</span>
                   {weapon.magazine !== null && <span>Pente {weapon.magazine}</span>}
@@ -403,6 +481,35 @@ export function CompendiumPage() {
               <p className="hud-card-body">{cw.description}</p>
             </article>
           ))}
+        </div>
+      )}
+
+      {activeTab === 'quickhacks' && (
+        <div className="compendium-stack">
+          <div className="hud-banner">
+            <div>
+              <strong>Quickhacking em Neuroports:</strong> Conecte-se a alvos com Neuroport (até 50m
+              com Neuroport Cyberdeck Port) usando <code>Interface + 1d10 vs WILL + 1d10</code>,
+              faça Breach nos Passwalls e execute 1 Quickhack por alvo por turno.
+            </div>
+            <span className="hud-badge">Interface 1–4</span>
+          </div>
+
+          <div className="hud-grid">
+            {filteredQuickhacks.map((qh) => (
+              <article key={qh.id} className="hud-card">
+                <div className="hud-card-header">
+                  <h3 className="hud-card-title">{qh.name}</h3>
+                  <span className="hud-badge">DV{qh.dv}</span>
+                </div>
+                <p className="compendium-tags">
+                  <span className="tag-highlight">{qh.tier}</span>
+                  <span>Interface Rank {qh.requiredInterfaceRank}+</span>
+                </p>
+                <p className="hud-card-body">{qh.effect}</p>
+              </article>
+            ))}
+          </div>
         </div>
       )}
 

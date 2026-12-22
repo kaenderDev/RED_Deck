@@ -8,6 +8,8 @@ export const CORE_ROLES: RoleDefinition[] = [
     summary: 'Rebeldes carismáticos, músicos e artistas que influenciam multidões e desafiam megacorporações.',
     abilitySummary:
       'Influencia fãs e multidões para obter favores, acesso VIP, apoio logístico ou provocar revoltas conforme o Rank.',
+    edgerunners2077Notes:
+      'Em 2077, a partir do Rank 4 consegue adquirir itens Expensive peça por peça mesmo quando indisponíveis.',
     source: 'core',
   },
   {
@@ -26,6 +28,8 @@ export const CORE_ROLES: RoleDefinition[] = [
     summary: 'Hackers cibernéticos capazes de invadir arquiteturas de Rede, burlar Black ICE e hackear cromos.',
     abilitySummary:
       'Determina o número de NET Actions por turno e é usado em todos os testes na Rede (Jack In, Breach, Scanner, Control, Zap e Quickhacks).',
+    edgerunners2077Notes:
+      'Em 2077, desbloqueia Quickhacks por Rank (Simple R1, Standard R2, Difficult R3, Advanced R4), usa Scanner como NET Action e burla automaticamente o firewall base de Neuroports no Rank 3+.',
     source: 'core',
   },
   {
@@ -53,6 +57,8 @@ export const CORE_ROLES: RoleDefinition[] = [
     summary: 'Jornalistas investigativos, streamers e caçadores de verdade que expõem escândalos corporativos.',
     abilitySummary:
       'Aumenta alcance das publicações, acesso a rumores passivos de fontes e probabilidade de a população acreditar nas suas matérias.',
+    edgerunners2077Notes:
+      'Em 2077, a partir do Rank 4 consegue adquirir itens Expensive peça por peça mesmo quando indisponíveis.',
     source: 'core',
   },
   {
@@ -62,6 +68,8 @@ export const CORE_ROLES: RoleDefinition[] = [
     summary: 'Executivos corporativos com recursos financeiros, moradia corporativa e equipe dedicada.',
     abilitySummary:
       'Garante moradia corporativa gratuita, plano Trauma Team e subordinados fiéis (Motorista, Guarda-Costas, Técnico, Netrunner ou Agente).',
+    edgerunners2077Notes:
+      'Em 2077, a partir do Rank 4 consegue adquirir itens Expensive peça por peça mesmo quando indisponíveis.',
     source: 'core',
   },
   {
@@ -71,6 +79,8 @@ export const CORE_ROLES: RoleDefinition[] = [
     summary: 'Policiais da NCPD, seguranças táticos e agentes da lei patrulhando as zonas de combate.',
     abilitySummary:
       'Permite chamar reforços armados em situações de risco com poder de fogo e tempo de resposta escalando conforme o Rank.',
+    edgerunners2077Notes:
+      'Em 2077, a partir do Rank 4 consegue adquirir equipamentos profissionais Expensive (armas, armaduras e gear) peça por peça.',
     source: 'core',
   },
   {
@@ -80,6 +90,8 @@ export const CORE_ROLES: RoleDefinition[] = [
     summary: 'Negociadores, intermediários e mestres do mercado negro que conseguem qualquer item ou contato.',
     abilitySummary:
       'Concede descontos e barganha (Haggle), acesso a contatos locais, organização de Night Markets e aquisição de itens raros.',
+    edgerunners2077Notes:
+      'Em 2077, consegue adquirir itens peça por peça mesmo fora de estoque: Expensive (Rank 1), Very Expensive (Rank 4), Luxury (Rank 7) e Super Luxury (Rank 9).',
     source: 'core',
   },
   {
@@ -89,6 +101,8 @@ export const CORE_ROLES: RoleDefinition[] = [
     summary: 'Pilotos, contrabandistas e guerreiros das estradas ligados aos clãs nômades.',
     abilitySummary:
       'Soma o Rank em testes de pilotagem (terra, ar e mar) e garante acesso a veículos da família e upgrades exclusivos.',
+    edgerunners2077Notes:
+      'Em 2077, já a partir do Rank 1 consegue adquirir todos os veículos e upgrades veiculares peça por peça.',
     source: 'core',
   },
 ];

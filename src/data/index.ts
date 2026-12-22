@@ -16,7 +16,22 @@ import {
   RANGE_BANDS,
   SINGLE_SHOT_RANGE_DVS,
 } from './core/weaponsAndArmor';
+import { EDGERUNNERS_CYBERWARE } from './edgerunners/cyberware';
+import {
+  EDGERUNNERS_CONTACT_CIRCLES,
+  EDGERUNNERS_CULTURAL_ORIGINS,
+  EDGERUNNERS_ENEMY_RELATIONSHIPS,
+  EDGERUNNERS_FRIEND_RELATIONSHIPS,
+  EDGERUNNERS_PREGEN_TEMPLATES,
+} from './edgerunners/lifepathAndTemplates';
+import { EDGERUNNERS_QUICKHACKS } from './edgerunners/quickhacks';
+import {
+  EDGERUNNERS_GEAR,
+  EDGERUNNERS_REBUILDS,
+  EDGERUNNERS_WEAPONS,
+} from './edgerunners/weapons';
 import type { RoleName } from '@db/types';
+import type { QuickhackTier } from './types';
 
 export * from './types';
 export {
@@ -33,6 +48,16 @@ export {
   CORE_STREET_DRUGS,
   CORE_WEAPON_ATTACHMENTS,
   CORE_WEAPONS,
+  EDGERUNNERS_CONTACT_CIRCLES,
+  EDGERUNNERS_CULTURAL_ORIGINS,
+  EDGERUNNERS_CYBERWARE,
+  EDGERUNNERS_ENEMY_RELATIONSHIPS,
+  EDGERUNNERS_FRIEND_RELATIONSHIPS,
+  EDGERUNNERS_GEAR,
+  EDGERUNNERS_PREGEN_TEMPLATES,
+  EDGERUNNERS_QUICKHACKS,
+  EDGERUNNERS_REBUILDS,
+  EDGERUNNERS_WEAPONS,
   getWeaponRangeDv,
   RANGE_BANDS,
   SINGLE_SHOT_RANGE_DVS,
@@ -44,6 +69,7 @@ export type CompendiumTabId =
   | 'weapons'
   | 'armor'
   | 'cyberware'
+  | 'quickhacks'
   | 'netrunning'
   | 'gear'
   | 'injuries';
@@ -57,16 +83,25 @@ export interface CompendiumTabMeta {
 export const COMPENDIUM = {
   roles: CORE_ROLES,
   skills: CORE_SKILLS,
-  weapons: CORE_WEAPONS,
+  weapons: [...EDGERUNNERS_WEAPONS, ...CORE_WEAPONS],
+  weaponRebuilds: EDGERUNNERS_REBUILDS,
   weaponAttachments: CORE_WEAPON_ATTACHMENTS,
   armors: CORE_ARMORS,
-  cyberware: CORE_CYBERWARE,
+  cyberware: [...EDGERUNNERS_CYBERWARE, ...CORE_CYBERWARE],
+  quickhacks: EDGERUNNERS_QUICKHACKS,
   cyberdecks: CORE_CYBERDECKS,
   programs: CORE_PROGRAMS,
   cyberdeckHardware: CORE_CYBERDECK_HARDWARE,
-  gear: CORE_GEAR,
+  gear: [...EDGERUNNERS_GEAR, ...CORE_GEAR],
   streetDrugs: CORE_STREET_DRUGS,
   criticalInjuries: CORE_CRITICAL_INJURIES,
+  lifepath2077: {
+    culturalOrigins: EDGERUNNERS_CULTURAL_ORIGINS,
+    friendRelationships: EDGERUNNERS_FRIEND_RELATIONSHIPS,
+    enemyRelationships: EDGERUNNERS_ENEMY_RELATIONSHIPS,
+    contactCircles: EDGERUNNERS_CONTACT_CIRCLES,
+  },
+  pregenTemplates: EDGERUNNERS_PREGEN_TEMPLATES,
 } as const;
 
 export const COMPENDIUM_TABS: CompendiumTabMeta[] = [
@@ -75,10 +110,14 @@ export const COMPENDIUM_TABS: CompendiumTabMeta[] = [
   {
     id: 'weapons',
     label: 'Armas',
-    count: COMPENDIUM.weapons.length + COMPENDIUM.weaponAttachments.length,
+    count:
+      COMPENDIUM.weapons.length +
+      COMPENDIUM.weaponRebuilds.length +
+      COMPENDIUM.weaponAttachments.length,
   },
   { id: 'armor', label: 'Armaduras', count: COMPENDIUM.armors.length },
   { id: 'cyberware', label: 'Cyberware', count: COMPENDIUM.cyberware.length },
+  { id: 'quickhacks', label: 'Quickhacks', count: COMPENDIUM.quickhacks.length },
   {
     id: 'netrunning',
     label: 'Netrunning',
@@ -109,4 +148,12 @@ export function getCriticalInjuryByRoll(location: 'head' | 'body', roll: number)
       (injury) => injury.location === location && injury.roll === roll,
     ) ?? null
   );
+}
+
+export function getQuickhacksForInterfaceRank(interfaceRank: number) {
+  return COMPENDIUM.quickhacks.filter((qh) => qh.requiredInterfaceRank <= interfaceRank);
+}
+
+export function getQuickhacksByTier(tier: QuickhackTier) {
+  return COMPENDIUM.quickhacks.filter((qh) => qh.tier === tier);
 }
