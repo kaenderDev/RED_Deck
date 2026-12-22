@@ -14,3 +14,4 @@ export * from './creation';
 export * from './progression';
 export * from './roleAbilities';
 export * from './dice';
+export * from './combat';

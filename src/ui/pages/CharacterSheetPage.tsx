@@ -5,6 +5,7 @@ import {
   Backpack,
   BookUser,
   Check,
+  Crosshair,
   Dices,
   Flame,
   Plus,
@@ -22,11 +23,19 @@ import {
   getRoleByName,
   hydrateLifepathFromRecords,
   serializeLifepathToRecords,
+  type CriticalInjuryDefinition,
   type LifepathState,
   type SkillCategory,
 } from '@data/index';
-import { ALL_ROLE_NAMES, type CharacterRecord, type RoleName } from '@db/index';
 import {
+  ALL_ROLE_NAMES,
+  type CharacterItemRecord,
+  type CharacterRecord,
+  type InjuryStatus,
+  type RoleName,
+} from '@db/index';
+import {
+  calculateActiveInjuryPenalties,
   calculateSoloCombatAwareness,
   canMulticlassRole,
   computeCharacterDerived,
@@ -46,15 +55,17 @@ import {
   type DiceHistoryEntry,
   type StatKey,
 } from '@rules/index';
+import { CombatSheetTab } from '@ui/components/CombatSheetTab';
 import { DiceRollerDrawer } from '@ui/components/DiceRollerDrawer';
 import { LifepathEditor } from '@ui/components/LifepathEditor';
 import { RoleAbilitiesPanel } from '@ui/components/RoleAbilitiesPanel';
 import { useDatabase } from '@ui/context/DatabaseContext';
 
-type SheetTab = 'overview' | 'roles' | 'progression' | 'equipment' | 'lifepath';
+type SheetTab = 'overview' | 'combat' | 'roles' | 'progression' | 'equipment' | 'lifepath';
 
 const SHEET_TABS: Array<{ id: SheetTab; label: string }> = [
   { id: 'overview', label: 'STATs & Perícias' },
+  { id: 'combat', label: 'Combate' },
   { id: 'roles', label: 'Habilidades de Role' },
   { id: 'progression', label: 'Evolução & Reputação' },
   { id: 'equipment', label: 'Equipamento & Cromos' },
@@ -75,12 +86,13 @@ export function CharacterSheetPage() {
   const [lifepathDraft, setLifepathDraft] = useState<LifepathState | null>(null);
   const [lifepathDirty, setLifepathDirty] = useState(false);
 
-  // Dice Roller state
+  // Dice Roller & Combat session state
   const [rollerOpen, setRollerOpen] = useState(false);
   const [rollHistory, setRollHistory] = useState<DiceHistoryEntry[]>([]);
   const [luckToSpend, setLuckToSpend] = useState(0);
   const [extraModifier, setExtraModifier] = useState(0);
   const [aimedShot, setAimedShot] = useState(false);
+  const [deathSaveRollCount, setDeathSaveRollCount] = useState(0);
 
   const character: CharacterRecord | null = useMemo(() => {
     void revision;
@@ -88,16 +100,29 @@ export function CharacterSheetPage() {
     return store.characters.getById(id);
   }, [ready, id, revision, store]);
 
+  const injuryPenalties = useMemo(
+    () => calculateActiveInjuryPenalties(character?.injuries ?? []),
+    [character],
+  );
+
   const derived = useMemo(() => {
     if (!character) return null;
+    const adjustedStats = {
+      ...character.stats,
+      MOVE: {
+        ...character.stats.MOVE,
+        tempModifier: character.stats.MOVE.tempModifier + injuryPenalties.movePenalty,
+      },
+    };
     return computeCharacterDerived({
-      stats: character.stats,
+      stats: adjustedStats,
       currentHp: character.currentHp,
       currentHumanity: character.currentHumanity,
       cyberware: character.cyberware,
       maxHumanityModifier: character.maxHumanityModifier,
+      deathSavePenalty: injuryPenalties.baseDeathSavePenalty + deathSaveRollCount,
     });
-  }, [character]);
+  }, [character, injuryPenalties, deathSaveRollCount]);
 
   const equippedArmorSp = useMemo(() => {
     if (!character) return 0;
@@ -176,11 +201,14 @@ export function CharacterSheetPage() {
     statValue: number;
     skillLevel?: number;
     modifier?: number;
+    dv?: number;
     applyWoundPenalty?: boolean;
   }) {
     if (!character || !derived) return;
     const spent = Math.min(luckToSpend, character.currentLuck);
-    const totalMod = (params.modifier ?? 0) + extraModifier + (aimedShot ? -8 : 0);
+    const injuryActionPenalty =
+      params.applyWoundPenalty === false ? 0 : injuryPenalties.allActionsPenalty;
+    const totalMod = (params.modifier ?? 0) + injuryActionPenalty + extraModifier + (aimedShot ? -8 : 0);
 
     const result = rollInterlockCheck({
       label: aimedShot ? `${params.label} (Mirado)` : params.label,
@@ -189,6 +217,7 @@ export function CharacterSheetPage() {
       modifier: totalMod,
       luckSpent: spent,
       woundPenalty: params.applyWoundPenalty === false ? 0 : derived.wound.checkPenalty,
+      dv: params.dv,
       ignoreFumbles: Boolean(soloBonuses?.ignoreFumbles),
     });
 
@@ -230,7 +259,106 @@ export function CharacterSheetPage() {
       body: derived.deathSave,
       deathSavePenalty: derived.deathSavePenalty,
     });
+    setDeathSaveRollCount((c) => c + 1);
     pushRoll(result);
+  }
+
+  async function handleApplyCombatDamage(params: {
+    hpDamage: number;
+    ablation: number;
+    targetArmorId: string | null;
+    summary: string;
+  }) {
+    if (!character) return;
+    const nextHp = Math.max(0, character.currentHp - params.hpDamage);
+    const nextItems =
+      params.ablation > 0 && params.targetArmorId
+        ? character.items.map((item) =>
+            item.id === params.targetArmorId
+              ? {
+                  ...item,
+                  spCurrent: Math.max(0, (item.spCurrent ?? item.spMax ?? 0) - params.ablation),
+                }
+              : item,
+          )
+        : undefined;
+
+    await patchCharacter(
+      {
+        currentHp: nextHp,
+        ...(nextItems ? { items: nextItems } : {}),
+      },
+      params.summary,
+    );
+  }
+
+  async function handleRepairArmor(armorId: string) {
+    if (!character) return;
+    const nextItems = character.items.map((item) =>
+      item.id === armorId ? { ...item, spCurrent: item.spMax } : item,
+    );
+    await patchCharacter({ items: nextItems }, 'Armadura reparada para SP máximo.');
+  }
+
+  async function handleUpdateAmmo(itemId: string, nextAmmo: number, ammoType?: string) {
+    if (!character) return;
+    const nextItems = character.items.map((item) =>
+      item.id === itemId
+        ? {
+            ...item,
+            ammoCurrent: nextAmmo,
+            ammoType: ammoType ?? item.ammoType,
+          }
+        : item,
+    );
+    await patchCharacter({ items: nextItems });
+  }
+
+  async function handleAddInjury(def: CriticalInjuryDefinition) {
+    if (!character) return;
+    const nextInjuries = [
+      ...character.injuries,
+      {
+        location: def.location,
+        injuryId: def.id,
+        name: def.name,
+        status: 'active' as InjuryStatus,
+        effectSummary: def.effect,
+      },
+    ];
+    await patchCharacter({ injuries: nextInjuries }, `Ferimento crítico adicionado: ${def.name}.`);
+  }
+
+  async function handleUpdateInjuryStatus(injuryId: string, status: InjuryStatus) {
+    if (!character) return;
+    const nextInjuries = character.injuries.map((inj) =>
+      inj.id === injuryId ? { ...inj, status } : inj,
+    );
+    await patchCharacter({ injuries: nextInjuries });
+  }
+
+  async function handleRemoveInjury(injuryId: string) {
+    if (!character) return;
+    const nextInjuries = character.injuries.filter((inj) => inj.id !== injuryId);
+    await patchCharacter({ injuries: nextInjuries }, 'Ferimento crítico removido.');
+  }
+
+  function handleAttackWeaponItem(item: CharacterItemRecord) {
+    if (!derived) return;
+    const skillId = typeof item.details.skillId === 'string' ? item.details.skillId : 'handgun';
+    const skillDef = COMPENDIUM.skills.find((s) => s.id === skillId);
+    const skillLvl = skillMap.get(skillId)?.level ?? 0;
+    const isMelee = skillId === 'melee-weapon' || skillId === 'brawling' || skillId === 'martial-arts';
+    const smartBonus = item.rebuildType === 'smart' ? 1 : 0;
+    const soloAttackBonus = soloBonuses?.attackCheck ?? 0;
+    const injuryAttackPenalty = isMelee ? injuryPenalties.meleePenalty : injuryPenalties.rangedPenalty;
+
+    void executeCheckRoll({
+      label: `Ataque: ${item.name}`,
+      statValue: derived.effectiveStats[skillDef?.stat ?? 'REF'],
+      skillLevel: skillLvl,
+      modifier: smartBonus + soloAttackBonus + injuryAttackPenalty,
+    });
   }
 
   function handleRollCustomDamage(diceCount: number, isPowerWeapon: boolean, customLabel?: string) {
@@ -603,6 +731,7 @@ export function CharacterSheetPage() {
             onClick={() => setActiveTab(tab.id)}
           >
             {tab.id === 'overview' && <Sliders size={14} aria-hidden="true" />}
+            {tab.id === 'combat' && <Crosshair size={14} aria-hidden="true" />}
             {tab.id === 'roles' && <Shield size={14} aria-hidden="true" />}
             {tab.id === 'progression' && <TrendingUp size={14} aria-hidden="true" />}
             {tab.id === 'equipment' && <Backpack size={14} aria-hidden="true" />}
@@ -823,7 +952,58 @@ export function CharacterSheetPage() {
         </div>
       )}
 
-      {/* TAB 2: Role Abilities */}
+      {/* TAB 2: Combat (Health, Armor Ablation, Ammo, Critical Injuries & Stabilization) */}
+      {activeTab === 'combat' && (
+        <CombatSheetTab
+          currentHp={character.currentHp}
+          derived={derived}
+          injuryPenalties={injuryPenalties}
+          deathSaveRollCount={deathSaveRollCount}
+          damageDeflection={soloBonuses?.damageDeflection ?? 0}
+          weapons={character.items.filter((i) => i.itemType === 'weapon')}
+          armors={character.items.filter((i) => i.itemType === 'armor')}
+          injuries={character.injuries}
+          firstAidBase={derived.effectiveStats.TECH + (skillMap.get('first-aid')?.level ?? 0)}
+          paramedicBase={derived.effectiveStats.TECH + (skillMap.get('paramedic')?.level ?? 0)}
+          onApplyDamage={handleApplyCombatDamage}
+          onRepairArmor={handleRepairArmor}
+          onHealRestDay={async () => {
+            const healedHp = Math.min(
+              derived.maxHp,
+              character.currentHp + derived.effectiveStats.BODY,
+            );
+            await patchCharacter(
+              { currentHp: healedHp },
+              `Recuperou ${healedHp - character.currentHp} HP descansando.`,
+            );
+          }}
+          onUpdateAmmo={handleUpdateAmmo}
+          onAttackWeapon={handleAttackWeaponItem}
+          onDamageWeapon={(weapon, formula) => {
+            const parsed = parseDamageDice(formula);
+            handleRollCustomDamage(
+              parsed.diceCount,
+              weapon.rebuildType === 'power',
+              `Dano: ${weapon.name} (${formula})`,
+            );
+          }}
+          onAddInjury={handleAddInjury}
+          onUpdateInjuryStatus={handleUpdateInjuryStatus}
+          onRemoveInjury={handleRemoveInjury}
+          onRollStabilize={(skillName, base, dv) =>
+            void executeCheckRoll({
+              label: skillName,
+              statValue: base,
+              dv,
+              applyWoundPenalty: false,
+            })
+          }
+          onRollDeathSave={handleRollDeathSave}
+          onResetDeathSaveCount={() => setDeathSaveRollCount(0)}
+        />
+      )}
+
+      {/* TAB 3: Role Abilities */}
       {activeTab === 'roles' && (
         <RoleAbilitiesPanel
           roles={character.roles}

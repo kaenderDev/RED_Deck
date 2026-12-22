@@ -1525,6 +1525,23 @@ button {
   color: var(--text-primary);
 }
 
+/* Combat Sheet Tab */
+.combat-flags-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.1rem;
+}
+
+.ammo-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.55rem 0.65rem;
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 768px) {
   .app-sidebar {

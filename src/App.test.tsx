@@ -130,6 +130,17 @@ describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Iniciativa/i }));
     expect(screen.getByRole('complementary', { name: /Rolador de Dados/i })).toBeInTheDocument();
     expect(screen.getByText(/Histórico da Sessão \(1\)/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Fechar rolador/i }));
+
+    // Open Combat tab, apply 15 damage against Bodyweight Suit SP 11 => -4 HP & SP ablates to 10
+    fireEvent.click(screen.getByRole('tab', { name: /^Combate$/i }));
+    fireEvent.change(screen.getByLabelText(/Dano bruto recebido/i), { target: { value: '15' } });
+    fireEvent.click(screen.getByRole('button', { name: /Aplicar Dano/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Recebeu 4 de dano no HP \(Armadura -1 SP\)/i)).toBeInTheDocument();
+      expect(screen.getByText('SP 10')).toBeInTheDocument();
+    });
   });
 
   it('redirects unknown routes back to Characters', () => {
