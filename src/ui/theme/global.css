@@ -635,6 +635,130 @@ button {
   border-color: rgba(230, 25, 46, 0.55);
 }
 
+/* Compendium Tabs, Tables & Meta */
+.compendium-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 1rem;
+}
+
+.compendium-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.52rem 0.85rem;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-display);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  transition: all 0.15s ease;
+}
+
+.compendium-tab:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.compendium-tab.active {
+  background: var(--accent-glow);
+  color: var(--text-primary);
+  border-color: var(--accent-border);
+}
+
+.tab-count {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--accent-primary);
+}
+
+.compendium-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.compendium-section-title {
+  font-size: 1rem;
+  text-transform: uppercase;
+  color: var(--text-primary);
+  margin: 0.2rem 0 0;
+}
+
+.compendium-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.compendium-tags span {
+  padding: 0.14rem 0.42rem;
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+}
+
+.compendium-tags .tag-highlight {
+  color: var(--accent-primary);
+  border-color: var(--accent-border);
+}
+
+.compendium-meta {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.compendium-meta strong {
+  color: var(--text-secondary);
+}
+
+.table-scroll {
+  overflow-x: auto;
+  margin-top: 0.75rem;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+}
+
+.data-table th,
+.data-table td {
+  padding: 0.45rem 0.55rem;
+  text-align: center;
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.data-table th:first-child,
+.data-table td:first-child {
+  text-align: left;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.data-table th {
+  color: var(--accent-primary);
+  background: var(--bg-base);
+}
+
+.data-table td {
+  color: var(--text-secondary);
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 768px) {
   .app-sidebar {

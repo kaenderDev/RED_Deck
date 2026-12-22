@@ -1,45 +1,112 @@
-export interface CompendiumCategorySummary {
-  id: string;
-  name: string;
-  description: string;
-  tag: string;
+import { CORE_CYBERWARE } from './core/cyberware';
+import { CORE_CRITICAL_INJURIES, CORE_GEAR, CORE_STREET_DRUGS } from './core/gearAndInjuries';
+import {
+  CORE_CYBERDECKS,
+  CORE_CYBERDECK_HARDWARE,
+  CORE_PROGRAMS,
+} from './core/netrunning';
+import { CORE_ROLES } from './core/roles';
+import { CORE_SKILLS } from './core/skills';
+import {
+  AUTOFIRE_RANGE_DVS,
+  CORE_ARMORS,
+  CORE_WEAPON_ATTACHMENTS,
+  CORE_WEAPONS,
+  getWeaponRangeDv,
+  RANGE_BANDS,
+  SINGLE_SHOT_RANGE_DVS,
+} from './core/weaponsAndArmor';
+import type { RoleName } from '@db/types';
+
+export * from './types';
+export {
+  AUTOFIRE_RANGE_DVS,
+  CORE_ARMORS,
+  CORE_CRITICAL_INJURIES,
+  CORE_CYBERDECKS,
+  CORE_CYBERDECK_HARDWARE,
+  CORE_CYBERWARE,
+  CORE_GEAR,
+  CORE_PROGRAMS,
+  CORE_ROLES,
+  CORE_SKILLS,
+  CORE_STREET_DRUGS,
+  CORE_WEAPON_ATTACHMENTS,
+  CORE_WEAPONS,
+  getWeaponRangeDv,
+  RANGE_BANDS,
+  SINGLE_SHOT_RANGE_DVS,
+};
+
+export type CompendiumTabId =
+  | 'roles'
+  | 'skills'
+  | 'weapons'
+  | 'armor'
+  | 'cyberware'
+  | 'netrunning'
+  | 'gear'
+  | 'injuries';
+
+export interface CompendiumTabMeta {
+  id: CompendiumTabId;
+  label: string;
+  count: number;
 }
 
-export const COMPENDIUM_CATEGORIES: CompendiumCategorySummary[] = [
-  {
-    id: 'roles',
-    name: 'Roles & Habilidades',
-    description: 'As 10 Roles de Night City com todas as habilidades e recursos de 2077.',
-    tag: '10 Roles',
-  },
-  {
-    id: 'skills',
-    name: 'Perícias (Skills)',
-    description: 'Todas as perícias organizadas por categoria e custo de evolução.',
-    tag: '66 Perícias',
-  },
+export const COMPENDIUM = {
+  roles: CORE_ROLES,
+  skills: CORE_SKILLS,
+  weapons: CORE_WEAPONS,
+  weaponAttachments: CORE_WEAPON_ATTACHMENTS,
+  armors: CORE_ARMORS,
+  cyberware: CORE_CYBERWARE,
+  cyberdecks: CORE_CYBERDECKS,
+  programs: CORE_PROGRAMS,
+  cyberdeckHardware: CORE_CYBERDECK_HARDWARE,
+  gear: CORE_GEAR,
+  streetDrugs: CORE_STREET_DRUGS,
+  criticalInjuries: CORE_CRITICAL_INJURIES,
+} as const;
+
+export const COMPENDIUM_TABS: CompendiumTabMeta[] = [
+  { id: 'roles', label: 'Roles', count: COMPENDIUM.roles.length },
+  { id: 'skills', label: 'Perícias', count: COMPENDIUM.skills.length },
   {
     id: 'weapons',
-    name: 'Armas, Munições & Rebuilds',
-    description: 'Tabelas de alcance, armaduras SP e armas Power, Smart e Tech.',
-    tag: 'Arsenal',
+    label: 'Armas',
+    count: COMPENDIUM.weapons.length + COMPENDIUM.weaponAttachments.length,
   },
-  {
-    id: 'cyberware',
-    name: 'Cyberware & Neuroport',
-    description: 'Implantes por categoria, slots de opção, Neuroport, Mantis Blades e Sandevistan.',
-    tag: 'Cromos',
-  },
+  { id: 'armor', label: 'Armaduras', count: COMPENDIUM.armors.length },
+  { id: 'cyberware', label: 'Cyberware', count: COMPENDIUM.cyberware.length },
   {
     id: 'netrunning',
-    name: 'Netrunning & Quickhacks',
-    description: 'Cyberdecks, programas, Black ICE e todos os 11 Quickhacks de Night City.',
-    tag: 'A Rede',
+    label: 'Netrunning',
+    count:
+      COMPENDIUM.cyberdecks.length +
+      COMPENDIUM.programs.length +
+      COMPENDIUM.cyberdeckHardware.length,
   },
   {
-    id: 'injuries',
-    name: 'Ferimentos Críticos & Trauma',
-    description: 'Tabelas de Cabeça e Corpo, estabilização, tratamento e perda/ganho de Humanidade.',
-    tag: 'Trauma',
+    id: 'gear',
+    label: 'Equipamentos & Drogas',
+    count: COMPENDIUM.gear.length + COMPENDIUM.streetDrugs.length,
   },
+  { id: 'injuries', label: 'Ferimentos Críticos', count: COMPENDIUM.criticalInjuries.length },
 ];
+
+export function getRoleByName(name: RoleName) {
+  return COMPENDIUM.roles.find((role) => role.name === name) ?? null;
+}
+
+export function getSkillById(skillId: string) {
+  return COMPENDIUM.skills.find((skill) => skill.id === skillId) ?? null;
+}
+
+export function getCriticalInjuryByRoll(location: 'head' | 'body', roll: number) {
+  return (
+    COMPENDIUM.criticalInjuries.find(
+      (injury) => injury.location === location && injury.roll === roll,
+    ) ?? null
+  );
+}

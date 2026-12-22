@@ -1,9 +1,154 @@
-import { COMPENDIUM_CATEGORIES } from '@data/index';
-import { BookOpen } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Search } from 'lucide-react';
+import {
+  AUTOFIRE_RANGE_DVS,
+  COMPENDIUM,
+  COMPENDIUM_TABS,
+  RANGE_BANDS,
+  SINGLE_SHOT_RANGE_DVS,
+  type CompendiumTabId,
+  type SkillCategory,
+  type WeaponRangeClass,
+} from '@data/index';
+import type { CyberwareCategory, InjuryLocation } from '@db/types';
 import { SETTING_INFO } from '@rules/index';
-import { HudCard } from '@ui/components/HudCard';
+
+const RANGE_CLASS_LABELS: Record<WeaponRangeClass, string> = {
+  pistol: 'Pistola',
+  smg: 'SMG',
+  shotgun_slug: 'Escopeta (Slug)',
+  assault_rifle: 'Fuzil de Assalto',
+  sniper_rifle: 'Rifle de Precisão',
+  bow_crossbow: 'Arco / Besta',
+  grenade_launcher: 'Lançador de Granadas',
+  rocket_launcher: 'Lança-Foguetes',
+};
+
+const CYBERWARE_CATEGORY_LABELS: Record<CyberwareCategory, string> = {
+  fashionware: 'Fashionware',
+  neuralware: 'Neuralware',
+  cyberoptics: 'Cyberoptics',
+  cyberaudio: 'Cyberaudio',
+  internal: 'Interno',
+  external: 'Externo',
+  cyberlimb: 'Cyberlimbs',
+  borgware: 'Borgware',
+};
+
+function formatEb(cost: number): string {
+  return `${cost.toLocaleString('pt-BR')} eb`;
+}
 
 export function CompendiumPage() {
+  const [activeTab, setActiveTab] = useState<CompendiumTabId>('roles');
+  const [query, setQuery] = useState('');
+  const [skillCategory, setSkillCategory] = useState<SkillCategory | 'all'>('all');
+  const [cyberwareCategory, setCyberwareCategory] = useState<CyberwareCategory | 'all'>('all');
+  const [injuryLocation, setInjuryLocation] = useState<InjuryLocation | 'all'>('all');
+
+  const normalizedQuery = query.trim().toLowerCase();
+
+  const matches = (parts: Array<string | undefined | null>) => {
+    if (!normalizedQuery) return true;
+    return parts.some((p) => p && p.toLowerCase().includes(normalizedQuery));
+  };
+
+  const filteredRoles = useMemo(
+    () => COMPENDIUM.roles.filter((r) => matches([r.name, r.abilityName, r.summary, r.abilitySummary])),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [normalizedQuery],
+  );
+
+  const filteredSkills = useMemo(
+    () =>
+      COMPENDIUM.skills.filter(
+        (s) =>
+          (skillCategory === 'all' || s.category === skillCategory) &&
+          matches([s.name, s.category, s.stat, s.description]),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [normalizedQuery, skillCategory],
+  );
+
+  const filteredWeapons = useMemo(
+    () =>
+      COMPENDIUM.weapons.filter((w) =>
+        matches([w.name, w.weaponType, w.category, w.damage, w.notes]),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [normalizedQuery],
+  );
+
+  const filteredAttachments = useMemo(
+    () =>
+      COMPENDIUM.weaponAttachments.filter((a) =>
+        matches([a.name, a.eligibleWeapons, a.effect]),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [normalizedQuery],
+  );
+
+  const filteredArmors = useMemo(
+    () => COMPENDIUM.armors.filter((a) => matches([a.name, a.description, a.priceCategory])),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [normalizedQuery],
+  );
+
+  const filteredCyberware = useMemo(
+    () =>
+      COMPENDIUM.cyberware.filter(
+        (c) =>
+          (cyberwareCategory === 'all' || c.category === cyberwareCategory) &&
+          matches([c.name, c.category, c.description, c.requires]),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [normalizedQuery, cyberwareCategory],
+  );
+
+  const filteredDecks = useMemo(
+    () => COMPENDIUM.cyberdecks.filter((d) => matches([d.name, d.quality, d.description])),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [normalizedQuery],
+  );
+
+  const filteredPrograms = useMemo(
+    () => COMPENDIUM.programs.filter((p) => matches([p.name, p.programClass, p.effect])),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [normalizedQuery],
+  );
+
+  const filteredHardware = useMemo(
+    () => COMPENDIUM.cyberdeckHardware.filter((h) => matches([h.name, h.effect])),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [normalizedQuery],
+  );
+
+  const filteredGear = useMemo(
+    () => COMPENDIUM.gear.filter((g) => matches([g.name, g.category, g.description])),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [normalizedQuery],
+  );
+
+  const filteredDrugs = useMemo(
+    () =>
+      COMPENDIUM.streetDrugs.filter((d) =>
+        matches([d.name, d.primaryEffect, d.secondaryEffect]),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [normalizedQuery],
+  );
+
+  const filteredInjuries = useMemo(
+    () =>
+      COMPENDIUM.criticalInjuries.filter(
+        (inj) =>
+          (injuryLocation === 'all' || inj.location === injuryLocation) &&
+          matches([inj.name, inj.effect, inj.quickFix, inj.treatment, String(inj.roll)]),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [normalizedQuery, injuryLocation],
+  );
+
   return (
     <section>
       <div className="page-header">
@@ -11,24 +156,393 @@ export function CompendiumPage() {
           <p className="page-eyebrow">{SETTING_INFO.yearLabel}</p>
           <h1 className="page-title">Compêndio RED</h1>
           <p className="page-subtitle">
-            Consulte rapidamente Roles, perícias, armas Power/Smart/Tech, cyberware, Neuroport,
-            Quickhacks e tabelas de ferimentos críticos.
+            Consulte rapidamente Roles, perícias, armas, tabelas de alcance, armaduras, cyberware,
+            Netrunning, equipamentos e ferimentos críticos.
           </p>
         </div>
       </div>
 
-      <div className="hud-grid">
-        {COMPENDIUM_CATEGORIES.map((category) => (
-          <HudCard
-            key={category.id}
-            title={category.name}
-            badge={category.tag}
-            icon={<BookOpen size={17} aria-hidden="true" />}
+      <div className="compendium-tabs" role="tablist" aria-label="Categorias do compêndio">
+        {COMPENDIUM_TABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            className={`compendium-tab${activeTab === tab.id ? ' active' : ''}`}
+            onClick={() => setActiveTab(tab.id)}
           >
-            {category.description}
-          </HudCard>
+            <span>{tab.label}</span>
+            <span className="tab-count">{tab.count}</span>
+          </button>
         ))}
       </div>
+
+      <div className="toolbar">
+        <label className="search-box">
+          <Search size={15} aria-hidden="true" />
+          <input
+            type="search"
+            aria-label="Buscar no compêndio"
+            placeholder="Filtrar por nome, efeito ou atributo..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+
+        {activeTab === 'skills' && (
+          <select
+            className="toolbar-select"
+            aria-label="Filtrar categoria de perícia"
+            value={skillCategory}
+            onChange={(e) => setSkillCategory(e.target.value as SkillCategory | 'all')}
+          >
+            <option value="all">Todas as categorias</option>
+            <option value="Awareness">Awareness</option>
+            <option value="Body">Body</option>
+            <option value="Control">Control</option>
+            <option value="Education">Education</option>
+            <option value="Fighting">Fighting</option>
+            <option value="Performance">Performance</option>
+            <option value="Ranged Weapon">Ranged Weapon</option>
+            <option value="Social">Social</option>
+            <option value="Technique">Technique</option>
+          </select>
+        )}
+
+        {activeTab === 'cyberware' && (
+          <select
+            className="toolbar-select"
+            aria-label="Filtrar categoria de cyberware"
+            value={cyberwareCategory}
+            onChange={(e) => setCyberwareCategory(e.target.value as CyberwareCategory | 'all')}
+          >
+            <option value="all">Todas as categorias</option>
+            {(Object.keys(CYBERWARE_CATEGORY_LABELS) as CyberwareCategory[]).map((cat) => (
+              <option key={cat} value={cat}>
+                {CYBERWARE_CATEGORY_LABELS[cat]}
+              </option>
+            ))}
+          </select>
+        )}
+
+        {activeTab === 'injuries' && (
+          <select
+            className="toolbar-select"
+            aria-label="Filtrar localização do ferimento"
+            value={injuryLocation}
+            onChange={(e) => setInjuryLocation(e.target.value as InjuryLocation | 'all')}
+          >
+            <option value="all">Corpo e Cabeça</option>
+            <option value="body">Corpo (2d6)</option>
+            <option value="head">Cabeça (2d6)</option>
+          </select>
+        )}
+      </div>
+
+      {activeTab === 'roles' && (
+        <div className="hud-grid">
+          {filteredRoles.map((role) => (
+            <article key={role.id} className="hud-card">
+              <div className="hud-card-header">
+                <h3 className="hud-card-title">{role.name}</h3>
+                <span className="hud-badge">{role.abilityName}</span>
+              </div>
+              <p className="hud-card-body">{role.summary}</p>
+              <p className="compendium-meta">{role.abilitySummary}</p>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {activeTab === 'skills' && (
+        <div className="hud-grid">
+          {filteredSkills.map((skill) => (
+            <article key={skill.id} className="hud-card">
+              <div className="hud-card-header">
+                <h3 className="hud-card-title">
+                  {skill.name}
+                  {skill.isDoubleCost ? ' (x2)' : ''}
+                </h3>
+                <span className="hud-badge">{skill.stat}</span>
+              </div>
+              <p className="compendium-tags">
+                <span>{skill.category}</span>
+                {skill.isBasicSkill && <span className="tag-highlight">Básica</span>}
+                {skill.isDoubleCost && <span className="tag-highlight">Custo x2</span>}
+              </p>
+              <p className="hud-card-body">{skill.description}</p>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {activeTab === 'weapons' && (
+        <div className="compendium-stack">
+          <div className="hud-panel">
+            <h2 className="compendium-section-title">Tabela de DV por Distância (Tiro Único)</h2>
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Tipo</th>
+                    {RANGE_BANDS.map((band) => (
+                      <th key={band.label}>{band.label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {(Object.keys(SINGLE_SHOT_RANGE_DVS) as WeaponRangeClass[]).map((rangeClass) => (
+                    <tr key={rangeClass}>
+                      <td>{RANGE_CLASS_LABELS[rangeClass]}</td>
+                      {SINGLE_SHOT_RANGE_DVS[rangeClass].map((dv, idx) => (
+                        <td key={RANGE_BANDS[idx].label}>{dv ?? '—'}</td>
+                      ))}
+                    </tr>
+                  ))}
+                  <tr>
+                    <td>SMG (Autofire x3)</td>
+                    {AUTOFIRE_RANGE_DVS.smg.map((dv, idx) => (
+                      <td key={`af-smg-${RANGE_BANDS[idx].label}`}>{dv ?? '—'}</td>
+                    ))}
+                  </tr>
+                  <tr>
+                    <td>Fuzil (Autofire x4)</td>
+                    {AUTOFIRE_RANGE_DVS.assault_rifle.map((dv, idx) => (
+                      <td key={`af-ar-${RANGE_BANDS[idx].label}`}>{dv ?? '—'}</td>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <h2 className="compendium-section-title">Armas ({filteredWeapons.length})</h2>
+          <div className="hud-grid">
+            {filteredWeapons.map((weapon) => (
+              <article key={weapon.id} className="hud-card">
+                <div className="hud-card-header">
+                  <h3 className="hud-card-title">{weapon.name}</h3>
+                  <span className="hud-badge">{weapon.damage}</span>
+                </div>
+                <p className="compendium-tags">
+                  <span>ROF {weapon.rof}</span>
+                  <span>{weapon.hands} mão(s)</span>
+                  {weapon.magazine !== null && <span>Pente {weapon.magazine}</span>}
+                  <span>{weapon.concealable ? 'Ocultável' : 'Não ocultável'}</span>
+                  <span>{formatEb(weapon.cost)}</span>
+                </p>
+                {weapon.notes && <p className="hud-card-body">{weapon.notes}</p>}
+              </article>
+            ))}
+          </div>
+
+          {filteredAttachments.length > 0 && (
+            <>
+              <h2 className="compendium-section-title">
+                Acessórios de Arma ({filteredAttachments.length})
+              </h2>
+              <div className="hud-grid">
+                {filteredAttachments.map((att) => (
+                  <article key={att.id} className="hud-card">
+                    <div className="hud-card-header">
+                      <h3 className="hud-card-title">{att.name}</h3>
+                      <span className="hud-badge">{formatEb(att.cost)}</span>
+                    </div>
+                    <p className="compendium-tags">
+                      <span>{att.slotsRequired} slot(s)</span>
+                      <span>{att.eligibleWeapons}</span>
+                    </p>
+                    <p className="hud-card-body">{att.effect}</p>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'armor' && (
+        <div className="hud-grid">
+          {filteredArmors.map((armor) => (
+            <article key={armor.id} className="hud-card">
+              <div className="hud-card-header">
+                <h3 className="hud-card-title">{armor.name}</h3>
+                <span className="hud-badge">
+                  {armor.isShield ? `${armor.shieldHp} HP` : `SP ${armor.sp}`}
+                </span>
+              </div>
+              <p className="compendium-tags">
+                <span>Penalidade: {armor.armorPenalty === 0 ? 'Nenhuma' : armor.armorPenalty}</span>
+                <span>{formatEb(armor.cost)}</span>
+              </p>
+              <p className="hud-card-body">{armor.description}</p>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {activeTab === 'cyberware' && (
+        <div className="hud-grid">
+          {filteredCyberware.map((cw) => (
+            <article key={cw.id} className="hud-card">
+              <div className="hud-card-header">
+                <h3 className="hud-card-title">{cw.name}</h3>
+                <span className="hud-badge">{formatEb(cw.cost)}</span>
+              </div>
+              <p className="compendium-tags">
+                <span>{CYBERWARE_CATEGORY_LABELS[cw.category]}</span>
+                <span>
+                  HL {cw.humanityLossDice} ({cw.humanityLossAverage})
+                </span>
+                <span>Instalação: {cw.install}</span>
+                {cw.optionSlotsProvided > 0 && <span>+{cw.optionSlotsProvided} slots</span>}
+                {cw.optionSlotsUsed > 0 && <span>Usa {cw.optionSlotsUsed} slot(s)</span>}
+              </p>
+              {cw.requires && <p className="compendium-meta">Requer: {cw.requires}</p>}
+              <p className="hud-card-body">{cw.description}</p>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {activeTab === 'netrunning' && (
+        <div className="compendium-stack">
+          {filteredDecks.length > 0 && (
+            <>
+              <h2 className="compendium-section-title">Cyberdecks ({filteredDecks.length})</h2>
+              <div className="hud-grid">
+                {filteredDecks.map((deck) => (
+                  <article key={deck.id} className="hud-card">
+                    <div className="hud-card-header">
+                      <h3 className="hud-card-title">{deck.name}</h3>
+                      <span className="hud-badge">{deck.totalSlots} Slots</span>
+                    </div>
+                    <p className="compendium-tags">
+                      <span>{formatEb(deck.cost)}</span>
+                    </p>
+                    <p className="hud-card-body">{deck.description}</p>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+
+          {filteredPrograms.length > 0 && (
+            <>
+              <h2 className="compendium-section-title">
+                Programas &amp; Black ICE ({filteredPrograms.length})
+              </h2>
+              <div className="hud-grid">
+                {filteredPrograms.map((prog) => (
+                  <article key={prog.id} className="hud-card">
+                    <div className="hud-card-header">
+                      <h3 className="hud-card-title">{prog.name}</h3>
+                      <span className="hud-badge">{prog.programClass}</span>
+                    </div>
+                    <p className="compendium-tags">
+                      {prog.per !== undefined && <span>PER {prog.per}</span>}
+                      {prog.spd !== undefined && <span>SPD {prog.spd}</span>}
+                      {prog.atk !== undefined && <span>ATK {prog.atk}</span>}
+                      {prog.def !== undefined && <span>DEF {prog.def}</span>}
+                      {prog.rez !== undefined && prog.rez > 0 && <span>REZ {prog.rez}</span>}
+                      <span>{formatEb(prog.cost)}</span>
+                    </p>
+                    <p className="hud-card-body">{prog.effect}</p>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+
+          {filteredHardware.length > 0 && (
+            <>
+              <h2 className="compendium-section-title">
+                Hardware de Cyberdeck ({filteredHardware.length})
+              </h2>
+              <div className="hud-grid">
+                {filteredHardware.map((hw) => (
+                  <article key={hw.id} className="hud-card">
+                    <div className="hud-card-header">
+                      <h3 className="hud-card-title">{hw.name}</h3>
+                      <span className="hud-badge">{hw.slotsRequired} Slot(s)</span>
+                    </div>
+                    <p className="compendium-tags">
+                      <span>{formatEb(hw.cost)}</span>
+                    </p>
+                    <p className="hud-card-body">{hw.effect}</p>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'gear' && (
+        <div className="compendium-stack">
+          {filteredGear.length > 0 && (
+            <>
+              <h2 className="compendium-section-title">Equipamentos ({filteredGear.length})</h2>
+              <div className="hud-grid">
+                {filteredGear.map((item) => (
+                  <article key={item.id} className="hud-card">
+                    <div className="hud-card-header">
+                      <h3 className="hud-card-title">{item.name}</h3>
+                      <span className="hud-badge">{formatEb(item.cost)}</span>
+                    </div>
+                    <p className="hud-card-body">{item.description}</p>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+
+          {filteredDrugs.length > 0 && (
+            <>
+              <h2 className="compendium-section-title">Drogas de Rua ({filteredDrugs.length})</h2>
+              <div className="hud-grid">
+                {filteredDrugs.map((drug) => (
+                  <article key={drug.id} className="hud-card">
+                    <div className="hud-card-header">
+                      <h3 className="hud-card-title">{drug.name}</h3>
+                      <span className="hud-badge">{formatEb(drug.cost)}</span>
+                    </div>
+                    <p className="hud-card-body">
+                      <strong>Efeito:</strong> {drug.primaryEffect}
+                    </p>
+                    <p className="compendium-meta">
+                      <strong>Secundário:</strong> {drug.secondaryEffect}
+                    </p>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'injuries' && (
+        <div className="hud-grid">
+          {filteredInjuries.map((injury) => (
+            <article key={injury.id} className="hud-card">
+              <div className="hud-card-header">
+                <h3 className="hud-card-title">
+                  [{injury.roll}] {injury.name}
+                </h3>
+                <span className="hud-badge">
+                  {injury.location === 'head' ? 'Cabeça' : 'Corpo'}
+                </span>
+              </div>
+              <p className="hud-card-body">{injury.effect}</p>
+              <p className="compendium-meta">
+                <strong>Quick Fix:</strong> {injury.quickFix} · <strong>Tratamento:</strong>{' '}
+                {injury.treatment}
+              </p>
+            </article>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
