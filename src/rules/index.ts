@@ -15,3 +15,4 @@ export * from './progression';
 export * from './roleAbilities';
 export * from './dice';
 export * from './combat';
+export * from './cyberware';

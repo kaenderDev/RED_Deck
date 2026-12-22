@@ -141,6 +141,14 @@ describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
       expect(screen.getByText(/Recebeu 4 de dano no HP \(Armadura -1 SP\)/i)).toBeInTheDocument();
       expect(screen.getByText('SP 10')).toBeInTheDocument();
     });
+
+    // Open Cyberware & Humanity tab and install a second Self-ICE (Passwall rises to DV8)
+    fireEvent.click(screen.getByRole('tab', { name: /Cyberware & Humanidade/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Instalar Self-ICE/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/2\/3 \(DV8\)/i)).toBeInTheDocument();
+    });
   });
 
   it('redirects unknown routes back to Characters', () => {

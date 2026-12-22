@@ -5,6 +5,7 @@ import {
   Backpack,
   BookUser,
   Check,
+  Cpu,
   Crosshair,
   Dices,
   Flame,
@@ -24,6 +25,7 @@ import {
   hydrateLifepathFromRecords,
   serializeLifepathToRecords,
   type CriticalInjuryDefinition,
+  type CyberwareDefinition,
   type LifepathState,
   type SkillCategory,
 } from '@data/index';
@@ -31,6 +33,7 @@ import {
   ALL_ROLE_NAMES,
   type CharacterItemRecord,
   type CharacterRecord,
+  type HumanitySourceType,
   type InjuryStatus,
   type RoleName,
 } from '@db/index';
@@ -46,6 +49,7 @@ import {
   MAX_ROLE_RANK,
   parseDamageDice,
   parseSoloAllocation,
+  resolveExperimentalSandevistanActivation,
   rollCriticalInjury,
   rollDamage,
   rollDeathSave,
@@ -56,19 +60,28 @@ import {
   type StatKey,
 } from '@rules/index';
 import { CombatSheetTab } from '@ui/components/CombatSheetTab';
+import { CyberwareSheetTab } from '@ui/components/CyberwareSheetTab';
 import { DiceRollerDrawer } from '@ui/components/DiceRollerDrawer';
 import { LifepathEditor } from '@ui/components/LifepathEditor';
 import { RoleAbilitiesPanel } from '@ui/components/RoleAbilitiesPanel';
 import { useDatabase } from '@ui/context/DatabaseContext';
 
-type SheetTab = 'overview' | 'combat' | 'roles' | 'progression' | 'equipment' | 'lifepath';
+type SheetTab =
+  | 'overview'
+  | 'combat'
+  | 'cyberware'
+  | 'roles'
+  | 'progression'
+  | 'equipment'
+  | 'lifepath';
 
 const SHEET_TABS: Array<{ id: SheetTab; label: string }> = [
   { id: 'overview', label: 'STATs & Perícias' },
   { id: 'combat', label: 'Combate' },
+  { id: 'cyberware', label: 'Cyberware & Humanidade' },
   { id: 'roles', label: 'Habilidades de Role' },
   { id: 'progression', label: 'Evolução & Reputação' },
-  { id: 'equipment', label: 'Equipamento & Cromos' },
+  { id: 'equipment', label: 'Inventário' },
   { id: 'lifepath', label: 'Lifepath' },
 ];
 
@@ -93,6 +106,7 @@ export function CharacterSheetPage() {
   const [extraModifier, setExtraModifier] = useState(0);
   const [aimedShot, setAimedShot] = useState(false);
   const [deathSaveRollCount, setDeathSaveRollCount] = useState(0);
+  const [berserkActive, setBerserkActive] = useState(false);
 
   const character: CharacterRecord | null = useMemo(() => {
     void revision;
@@ -121,8 +135,9 @@ export function CharacterSheetPage() {
       cyberware: character.cyberware,
       maxHumanityModifier: character.maxHumanityModifier,
       deathSavePenalty: injuryPenalties.baseDeathSavePenalty + deathSaveRollCount,
+      ignoreWoundPenalties: berserkActive,
     });
-  }, [character, injuryPenalties, deathSaveRollCount]);
+  }, [character, injuryPenalties, deathSaveRollCount, berserkActive]);
 
   const equippedArmorSp = useMemo(() => {
     if (!character) return 0;
@@ -341,6 +356,108 @@ export function CharacterSheetPage() {
     if (!character) return;
     const nextInjuries = character.injuries.filter((inj) => inj.id !== injuryId);
     await patchCharacter({ injuries: nextInjuries }, 'Ferimento crítico removido.');
+  }
+
+  async function handleInstallCyberware(def: CyberwareDefinition, hlLoss: number) {
+    if (!character) return;
+    const nextCyberware = [
+      ...character.cyberware,
+      {
+        itemId: def.id,
+        name: def.name,
+        category: def.category,
+        era: '2070s' as const,
+        isBorgware: def.isBorgware,
+        isFreeCreation: false,
+        parentCyberwareId: null,
+        optionSlotsUsed: def.optionSlotsUsed,
+        optionSlotsProvided: def.optionSlotsProvided,
+        humanityLoss: hlLoss,
+        maxHumanityPenalty: def.maxHumanityPenalty,
+        installed: true,
+        details: { install: def.install, cost: def.cost },
+      },
+    ];
+    const nextHumanity = character.currentHumanity - hlLoss;
+    const nextLog =
+      hlLoss > 0
+        ? [
+            {
+              delta: -hlLoss,
+              reason: `Instalação: ${def.name}`,
+              sourceType: 'cyberware' as HumanitySourceType,
+            },
+            ...character.humanityLog,
+          ]
+        : character.humanityLog;
+
+    await patchCharacter(
+      {
+        cyberware: nextCyberware,
+        currentHumanity: nextHumanity,
+        humanityLog: nextLog,
+      },
+      `${def.name} instalado${hlLoss > 0 ? ` (-${hlLoss} Humanidade)` : ''}.`,
+    );
+  }
+
+  async function handleRemoveCyberware(cyberwareId: string, name: string) {
+    if (!character) return;
+    const nextCyberware = character.cyberware.filter((c) => c.id !== cyberwareId);
+    await patchCharacter({ cyberware: nextCyberware }, `${name} removido.`);
+  }
+
+  async function handleAdjustHumanity(params: {
+    delta: number;
+    reason: string;
+    sourceType: HumanitySourceType;
+  }) {
+    if (!character || !derived) return;
+    const nextHumanity = Math.min(
+      derived.humanity.maxHumanity,
+      character.currentHumanity + params.delta,
+    );
+    const nextLog = [
+      {
+        delta: params.delta,
+        reason: params.reason,
+        sourceType: params.sourceType,
+      },
+      ...character.humanityLog,
+    ];
+    await patchCharacter(
+      { currentHumanity: nextHumanity, humanityLog: nextLog },
+      `${params.reason} (Humanidade: ${nextHumanity}/${derived.humanity.maxHumanity}).`,
+    );
+  }
+
+  async function handleActivateSandevistan() {
+    if (!character) return;
+    const result = resolveExperimentalSandevistanActivation({
+      currentHumanity: character.currentHumanity,
+    });
+    const nextHp = Math.max(0, character.currentHp - result.directHpDamage);
+    const nextLog = [
+      {
+        delta: -result.humanityLost,
+        reason:
+          result.directHpDamage > 0
+            ? `Experimental Sandevistan (-${result.humanityLost} HL e -${result.directHpDamage} HP direto!)`
+            : `Experimental Sandevistan (-${result.humanityLost} HL)`,
+        sourceType: 'sandevistan' as HumanitySourceType,
+      },
+      ...character.humanityLog,
+    ];
+    await patchCharacter(
+      {
+        currentHumanity: result.nextHumanity,
+        currentHp: nextHp,
+        humanityLog: nextLog,
+      },
+      result.directHpDamage > 0
+        ? `Sandevistan ativado em Ciberpsicose Extrema! -${result.humanityLost} HL e -${result.directHpDamage} HP direto.`
+        : `Sandevistan Experimental ativado (-${result.humanityLost} HL · Humanidade: ${result.nextHumanity}).`,
+    );
   }
 
   function handleAttackWeaponItem(item: CharacterItemRecord) {
@@ -732,6 +849,7 @@ export function CharacterSheetPage() {
           >
             {tab.id === 'overview' && <Sliders size={14} aria-hidden="true" />}
             {tab.id === 'combat' && <Crosshair size={14} aria-hidden="true" />}
+            {tab.id === 'cyberware' && <Cpu size={14} aria-hidden="true" />}
             {tab.id === 'roles' && <Shield size={14} aria-hidden="true" />}
             {tab.id === 'progression' && <TrendingUp size={14} aria-hidden="true" />}
             {tab.id === 'equipment' && <Backpack size={14} aria-hidden="true" />}
@@ -1003,7 +1121,22 @@ export function CharacterSheetPage() {
         />
       )}
 
-      {/* TAB 3: Role Abilities */}
+      {/* TAB 3: Cyberware & Humanity */}
+      {activeTab === 'cyberware' && (
+        <CyberwareSheetTab
+          cyberware={character.cyberware}
+          humanity={derived.humanity}
+          humanityLog={character.humanityLog}
+          berserkActive={berserkActive}
+          onToggleBerserk={() => setBerserkActive((prev) => !prev)}
+          onActivateSandevistan={handleActivateSandevistan}
+          onInstallCyberware={handleInstallCyberware}
+          onRemoveCyberware={handleRemoveCyberware}
+          onAdjustHumanity={handleAdjustHumanity}
+        />
+      )}
+
+      {/* TAB 4: Role Abilities */}
       {activeTab === 'roles' && (
         <RoleAbilitiesPanel
           roles={character.roles}
