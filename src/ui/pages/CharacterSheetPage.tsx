@@ -5,6 +5,8 @@ import {
   Backpack,
   BookUser,
   Check,
+  Dices,
+  Flame,
   Plus,
   RotateCcw,
   Search,
@@ -12,6 +14,7 @@ import {
   Sliders,
   Sparkles,
   TrendingUp,
+  Zap,
 } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import {
@@ -24,6 +27,7 @@ import {
 } from '@data/index';
 import { ALL_ROLE_NAMES, type CharacterRecord, type RoleName } from '@db/index';
 import {
+  calculateSoloCombatAwareness,
   canMulticlassRole,
   computeCharacterDerived,
   getPassiveRoleSkillBonus,
@@ -31,10 +35,18 @@ import {
   getRoleUpgradeIpCost,
   getSkillUpgradeIpCost,
   MAX_ROLE_RANK,
+  parseDamageDice,
+  parseSoloAllocation,
+  rollCriticalInjury,
+  rollDamage,
+  rollDeathSave,
+  rollInterlockCheck,
   STAT_DEFINITIONS,
   STAT_KEYS,
+  type DiceHistoryEntry,
   type StatKey,
 } from '@rules/index';
+import { DiceRollerDrawer } from '@ui/components/DiceRollerDrawer';
 import { LifepathEditor } from '@ui/components/LifepathEditor';
 import { RoleAbilitiesPanel } from '@ui/components/RoleAbilitiesPanel';
 import { useDatabase } from '@ui/context/DatabaseContext';
@@ -62,6 +74,13 @@ export function CharacterSheetPage() {
   const [feedback, setFeedback] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
   const [lifepathDraft, setLifepathDraft] = useState<LifepathState | null>(null);
   const [lifepathDirty, setLifepathDirty] = useState(false);
+
+  // Dice Roller state
+  const [rollerOpen, setRollerOpen] = useState(false);
+  const [rollHistory, setRollHistory] = useState<DiceHistoryEntry[]>([]);
+  const [luckToSpend, setLuckToSpend] = useState(0);
+  const [extraModifier, setExtraModifier] = useState(0);
+  const [aimedShot, setAimedShot] = useState(false);
 
   const character: CharacterRecord | null = useMemo(() => {
     void revision;
@@ -142,6 +161,91 @@ export function CharacterSheetPage() {
   }
 
   const maxLuck = derived.effectiveStats.LUCK;
+  const soloRole = character.roles.find((r) => r.roleName === 'Solo');
+  const soloBonuses = soloRole
+    ? calculateSoloCombatAwareness(soloRole.rank, parseSoloAllocation(soloRole.details)).bonuses
+    : null;
+
+  function pushRoll(entry: DiceHistoryEntry) {
+    setRollHistory((prev) => [entry, ...prev].slice(0, 30));
+    setRollerOpen(true);
+  }
+
+  async function executeCheckRoll(params: {
+    label: string;
+    statValue: number;
+    skillLevel?: number;
+    modifier?: number;
+    applyWoundPenalty?: boolean;
+  }) {
+    if (!character || !derived) return;
+    const spent = Math.min(luckToSpend, character.currentLuck);
+    const totalMod = (params.modifier ?? 0) + extraModifier + (aimedShot ? -8 : 0);
+
+    const result = rollInterlockCheck({
+      label: aimedShot ? `${params.label} (Mirado)` : params.label,
+      statValue: params.statValue,
+      skillLevel: params.skillLevel ?? 0,
+      modifier: totalMod,
+      luckSpent: spent,
+      woundPenalty: params.applyWoundPenalty === false ? 0 : derived.wound.checkPenalty,
+      ignoreFumbles: Boolean(soloBonuses?.ignoreFumbles),
+    });
+
+    if (spent > 0) {
+      setLuckToSpend(0);
+      await patchCharacter({ currentLuck: Math.max(0, character.currentLuck - spent) });
+    }
+    pushRoll(result);
+  }
+
+  function handleRollInitiative() {
+    if (!derived) return;
+    const initMod = soloBonuses?.initiative ?? 0;
+    const result = rollInterlockCheck({
+      label: 'Iniciativa',
+      statValue: derived.effectiveStats.REF,
+      modifier: initMod,
+      woundPenalty: 0,
+      ignoreFumbles: Boolean(soloBonuses?.ignoreFumbles),
+    });
+    pushRoll(result);
+  }
+
+  function handleRollFacedown() {
+    if (!character || !derived) return;
+    const result = rollInterlockCheck({
+      label: 'Facedown',
+      statValue: derived.effectiveStats.COOL,
+      modifier: character.reputation,
+      woundPenalty: 0,
+      ignoreFumbles: Boolean(soloBonuses?.ignoreFumbles),
+    });
+    pushRoll(result);
+  }
+
+  function handleRollDeathSave() {
+    if (!derived) return;
+    const result = rollDeathSave({
+      body: derived.deathSave,
+      deathSavePenalty: derived.deathSavePenalty,
+    });
+    pushRoll(result);
+  }
+
+  function handleRollCustomDamage(diceCount: number, isPowerWeapon: boolean, customLabel?: string) {
+    const result = rollDamage({
+      label: customLabel ?? `Dano (${diceCount}d6)`,
+      diceCount,
+      isPowerWeapon,
+      isAimedHead: aimedShot,
+    });
+    pushRoll(result);
+  }
+
+  function handleRollCriticalInjury(location: 'body' | 'head') {
+    pushRoll(rollCriticalInjury(location));
+  }
   const availableMulticlassRoles = ALL_ROLE_NAMES.filter(
     (r) => !character.roles.some((existing) => existing.roleName === r),
   );
@@ -365,6 +469,21 @@ export function CharacterSheetPage() {
           <ArrowLeft size={16} aria-hidden="true" />
           <span>Personagens</span>
         </Link>
+
+        <div className="header-actions">
+          <button type="button" className="btn-secondary" onClick={handleRollInitiative}>
+            <Zap size={14} aria-hidden="true" />
+            Iniciativa
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => setRollerOpen((prev) => !prev)}
+          >
+            <Dices size={15} aria-hidden="true" />
+            {rollerOpen ? 'Ocultar Rolador' : 'Rolador'}
+          </button>
+        </div>
       </div>
 
       {/* Sticky Character Header */}
@@ -533,7 +652,20 @@ export function CharacterSheetPage() {
                       <span>{key}</span>
                       <small>{STAT_DEFINITIONS[key].name}</small>
                     </div>
-                    <strong className="sheet-stat-total">{effective}</strong>
+                    <button
+                      type="button"
+                      className="sheet-stat-roll-btn"
+                      title={`Rolar teste de ${key}`}
+                      aria-label={`Rolar ${key}`}
+                      onClick={() =>
+                        void executeCheckRoll({
+                          label: `Teste de ${key}`,
+                          statValue: effective,
+                        })
+                      }
+                    >
+                      <strong className="sheet-stat-total">{effective}</strong>
+                    </button>
                     <div className="sheet-stat-edit">
                       <span>Base {raw.baseValue}</span>
                       <div className="mini-step">
@@ -632,6 +764,23 @@ export function CharacterSheetPage() {
                     </div>
 
                     <div className="sheet-skill-actions">
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title={`Rolar ${skill.name} (Base ${totalBase})`}
+                        aria-label={`Rolar ${skill.name}`}
+                        onClick={() =>
+                          void executeCheckRoll({
+                            label: skill.name,
+                            statValue: statVal,
+                            skillLevel: level,
+                            modifier: mod + roleBonus.bonus,
+                          })
+                        }
+                      >
+                        <Dices size={14} aria-hidden="true" />
+                      </button>
+
                       <div className="mini-step" title="Modificador temporário">
                         <button
                           type="button"
@@ -900,15 +1049,69 @@ export function CharacterSheetPage() {
             {character.items.length === 0 ? (
               <p className="compendium-meta">Nenhum item no inventário.</p>
             ) : (
-              <p className="compendium-tags">
-                {character.items.map((item) => (
-                  <span key={item.id}>
-                    {item.name}
-                    {item.spMax !== null ? ` (SP ${item.spCurrent ?? item.spMax})` : ''}
-                    {item.ammoMax !== null ? ` (${item.ammoCurrent ?? item.ammoMax}/${item.ammoMax})` : ''}
-                  </span>
-                ))}
-              </p>
+              <div className="skill-editor-grid">
+                {character.items.map((item) => {
+                  const isWeapon = item.itemType === 'weapon';
+                  const damageFormula =
+                    typeof item.details.damage === 'string' ? item.details.damage : '3d6';
+                  const skillId =
+                    typeof item.details.skillId === 'string' ? item.details.skillId : 'handgun';
+                  const skillDef = COMPENDIUM.skills.find((s) => s.id === skillId);
+                  const skillLvl = skillMap.get(skillId)?.level ?? 0;
+                  const smartBonus = item.rebuildType === 'smart' ? 1 : 0;
+                  const soloAttackBonus = soloBonuses?.attackCheck ?? 0;
+
+                  return (
+                    <div key={item.id} className="skill-row-card">
+                      <div className="skill-row-info">
+                        <strong>{item.name}</strong>
+                        <span className="char-role-line">
+                          {isWeapon ? `${damageFormula}` : item.itemType}
+                          {item.rebuildType !== 'none' ? ` · ${item.rebuildType.toUpperCase()}` : ''}
+                          {item.spMax !== null ? ` · SP ${item.spCurrent ?? item.spMax}` : ''}
+                          {item.ammoMax !== null
+                            ? ` · Munição ${item.ammoCurrent ?? item.ammoMax}/${item.ammoMax}`
+                            : ''}
+                        </span>
+                      </div>
+                      {isWeapon && (
+                        <div className="char-card-actions">
+                          <button
+                            type="button"
+                            className="ip-upgrade-btn"
+                            aria-label={`Atacar com ${item.name}`}
+                            onClick={() =>
+                              void executeCheckRoll({
+                                label: `Ataque: ${item.name}`,
+                                statValue: derived.effectiveStats[skillDef?.stat ?? 'REF'],
+                                skillLevel: skillLvl,
+                                modifier: smartBonus + soloAttackBonus,
+                              })
+                            }
+                          >
+                            <Dices size={12} aria-hidden="true" /> Atacar
+                          </button>
+                          <button
+                            type="button"
+                            className="ip-upgrade-btn"
+                            aria-label={`Rolar dano de ${item.name}`}
+                            onClick={() => {
+                              const parsed = parseDamageDice(damageFormula);
+                              handleRollCustomDamage(
+                                parsed.diceCount,
+                                item.rebuildType === 'power',
+                                `Dano: ${item.name} (${damageFormula})`,
+                              );
+                            }}
+                          >
+                            <Flame size={12} aria-hidden="true" /> {damageFormula}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </article>
         </div>
@@ -943,6 +1146,25 @@ export function CharacterSheetPage() {
           </div>
         </div>
       )}
+
+      <DiceRollerDrawer
+        open={rollerOpen}
+        onClose={() => setRollerOpen(false)}
+        history={rollHistory}
+        onClearHistory={() => setRollHistory([])}
+        currentLuck={character.currentLuck}
+        luckToSpend={Math.min(luckToSpend, character.currentLuck)}
+        onChangeLuckToSpend={setLuckToSpend}
+        extraModifier={extraModifier}
+        onChangeExtraModifier={setExtraModifier}
+        aimedShot={aimedShot}
+        onToggleAimedShot={() => setAimedShot((prev) => !prev)}
+        onRollInitiative={handleRollInitiative}
+        onRollFacedown={handleRollFacedown}
+        onRollDeathSave={handleRollDeathSave}
+        onRollCustomDamage={(diceCount, isPower) => handleRollCustomDamage(diceCount, isPower)}
+        onRollCriticalInjury={handleRollCriticalInjury}
+      />
     </section>
   );
 }

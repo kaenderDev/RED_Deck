@@ -125,6 +125,11 @@ describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Habilidades de Role/i }));
     expect(screen.getByText(/3 NET Actions \/ turno/i)).toBeInTheDocument();
     expect(screen.getByText(/Solo — Combat Awareness/i)).toBeInTheDocument();
+
+    // Trigger 1-click Initiative roll and verify Interlock Dice Roller opens with result
+    fireEvent.click(screen.getByRole('button', { name: /Iniciativa/i }));
+    expect(screen.getByRole('complementary', { name: /Rolador de Dados/i })).toBeInTheDocument();
+    expect(screen.getByText(/Histórico da Sessão \(1\)/i)).toBeInTheDocument();
   });
 
   it('redirects unknown routes back to Characters', () => {

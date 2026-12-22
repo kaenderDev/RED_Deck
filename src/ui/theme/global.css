@@ -1093,6 +1093,11 @@ button {
 }
 
 .sheet-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
   margin-bottom: 0.75rem;
 }
 
@@ -1334,6 +1339,190 @@ button {
   .sheet-header {
     position: static;
   }
+}
+
+/* Interlock Dice Roller Drawer */
+.sheet-stat-roll-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  padding: 0.15rem 0.45rem;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.sheet-stat-roll-btn:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-glow);
+}
+
+.dice-drawer {
+  position: fixed;
+  top: var(--header-height);
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  width: min(370px, 100vw);
+  padding: 1rem 1.1rem;
+  background: rgba(14, 16, 23, 0.98);
+  backdrop-filter: blur(14px);
+  border-left: 1px solid var(--accent-border);
+  box-shadow: -12px 0 32px rgba(0, 0, 0, 0.55);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.dice-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.roll-spotlight {
+  padding: 0.9rem 1rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-left: 4px solid var(--accent-primary);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.roll-spotlight.is-crit {
+  border-color: rgba(34, 229, 139, 0.55);
+  border-left-color: var(--green-400);
+  background: rgba(34, 229, 139, 0.08);
+}
+
+.roll-spotlight.is-fumble {
+  border-color: rgba(230, 25, 46, 0.7);
+  border-left-color: var(--red-500);
+  background: rgba(230, 25, 46, 0.12);
+}
+
+.roll-spotlight.is-crit-injury {
+  border-color: rgba(255, 59, 79, 0.75);
+  border-left-color: var(--red-400);
+  background: rgba(230, 25, 46, 0.14);
+}
+
+.roll-spotlight-label {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+}
+
+.roll-spotlight-total {
+  font-family: var(--font-display);
+  font-size: 1.9rem;
+  line-height: 1.05;
+  color: var(--text-primary);
+}
+
+.roll-breakdown {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.crit-injury-alert {
+  margin-top: 0.35rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--red-400);
+}
+
+.crit-injury-alert > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.dice-modifiers-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.75rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.dice-mod-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.dice-quick-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.45rem;
+}
+
+.dice-quick-actions button {
+  padding: 0.5rem 0.4rem;
+  font-size: 0.76rem;
+}
+
+.dice-damage-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.75rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.dice-history {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.dice-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.dice-history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.65rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.dice-history-item strong {
+  font-family: var(--font-mono);
+  color: var(--text-primary);
 }
 
 /* Responsive Breakpoints */
