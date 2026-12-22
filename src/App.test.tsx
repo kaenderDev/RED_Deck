@@ -81,6 +81,28 @@ describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
     expect(screen.getByRole('heading', { name: /Combate & Encontros/i })).toBeInTheDocument();
   });
 
+  it('creates a full character end-to-end via the 5-step Creator Wizard', async () => {
+    renderApp(['/creator']);
+
+    // Load a 2077 pre-generated Netrunner ("Nyx")
+    fireEvent.click(screen.getByRole('button', { name: /Pré-Gerados/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Nyx/i }));
+
+    // Jump to Review step and save
+    fireEvent.click(screen.getByRole('button', { name: /5\. Revisão/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Finalizar e Salvar Ficha/i })).toBeEnabled();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Finalizar e Salvar Ficha/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Personagens & Fichas/i })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Nyx' })).toBeInTheDocument();
+    });
+  });
+
   it('redirects unknown routes back to Characters', () => {
     renderApp(['/rota-inexistente']);
 
