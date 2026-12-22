@@ -179,6 +179,17 @@ export interface CharacterHumanityLogRecord {
   createdAt: string;
 }
 
+export type TransactionCategory = 'gig' | 'purchase' | 'rent' | 'sale' | 'general';
+
+export interface CharacterTransactionRecord {
+  id: string;
+  characterId: string;
+  delta: number;
+  description: string;
+  category: TransactionCategory;
+  createdAt: string;
+}
+
 export interface CharacterSummary {
   id: string;
   campaignId: string | null;

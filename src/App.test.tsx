@@ -187,6 +187,41 @@ describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
     fireEvent.click(screen.getByRole('button', { name: /2\. Breach Passwall \(DV8 · \+2\)/i }));
     fireEvent.click(screen.getByRole('button', { name: /Executar Quickhack Synapse Burnout/i }));
     expect(screen.getByRole('complementary', { name: /Rolador de Dados/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Fechar rolador/i }));
+
+    // Open Inventory & Economy tab: add 1000 eb, enable Expanded Availability (2x), buy an item, create Homebrew Tech weapon
+    fireEvent.click(screen.getByRole('tab', { name: /^Inventário$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /\+1000 eb/i }));
+    await waitFor(() => {
+      expect(screen.getAllByText(/Pagamento rápido \(\+1000 eb\)/i).length).toBeGreaterThanOrEqual(1);
+    });
+
+    fireEvent.click(screen.getByLabelText(/Expanded Availability 2070s/i));
+    fireEvent.change(screen.getByLabelText(/Buscar item na loja/i), {
+      target: { value: 'Pistola Pesada' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Comprar Pistola Pesada$/i }));
+    await waitFor(() => {
+      expect(screen.getAllByText(/Expanded 2070s 2×/i).length).toBeGreaterThanOrEqual(1);
+    });
+
+    fireEvent.change(screen.getByLabelText(/Nome do item Homebrew/i), {
+      target: { value: 'Nyx Custom Railgun' },
+    });
+    fireEvent.change(screen.getByLabelText(/Rebuild da arma Homebrew/i), {
+      target: { value: 'tech' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Adicionar Item Homebrew/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Nyx Custom Railgun · Homebrew/i)).toBeInTheDocument();
+    });
+
+    // Verify Homebrew Tech weapon works in Combat tab with Charge toggle
+    fireEvent.click(screen.getByRole('tab', { name: /^Combate$/i }));
+    expect(screen.getByText(/Nyx Custom Railgun · Homebrew/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Carregar Tech \(Move Action\)/i }));
+    expect(screen.getByText(/Carregada \(20\/20 rd\)/i)).toBeInTheDocument();
   });
 
   it('redirects unknown routes back to Characters', () => {

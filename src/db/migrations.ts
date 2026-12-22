@@ -161,6 +161,22 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_character_humanity_log_char ON character_humanity_log(character_id);
     `,
   },
+  {
+    version: 2,
+    description: 'Add Eurobucks wallet transaction ledger per character',
+    upSql: `
+      CREATE TABLE IF NOT EXISTS character_transactions (
+        id TEXT PRIMARY KEY,
+        character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+        delta INTEGER NOT NULL,
+        description TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'general',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_character_transactions_char ON character_transactions(character_id);
+    `,
+  },
 ];
 
 export const CURRENT_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

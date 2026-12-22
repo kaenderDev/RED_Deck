@@ -8,7 +8,6 @@ import {
   Cpu,
   Crosshair,
   Dices,
-  Flame,
   Plus,
   RotateCcw,
   Search,
@@ -37,15 +36,18 @@ import {
   ALL_ROLE_NAMES,
   type CharacterItemRecord,
   type CharacterRecord,
+  type CyberwareCategory,
   type HumanitySourceType,
   type InjuryStatus,
   type RoleName,
+  type TransactionCategory,
 } from '@db/index';
 import {
   calculateActiveInjuryPenalties,
   calculateSoloCombatAwareness,
   canMulticlassRole,
   computeCharacterDerived,
+  computeWeapon2077Modifiers,
   getPassiveRoleSkillBonus,
   getReputationTier,
   getRoleUpgradeIpCost,
@@ -57,18 +59,22 @@ import {
   rollCriticalInjury,
   rollDamage,
   rollDeathSave,
+  rollHumanityDice,
   rollInterlockCheck,
+  rollSmartSecondAttempt,
   STAT_DEFINITIONS,
   STAT_KEYS,
   validateAddHardware,
   validateAddProgram,
   validateCyberdeckChange,
   type DiceHistoryEntry,
+  type InterlockCheckResult,
   type StatKey,
 } from '@rules/index';
-import { CombatSheetTab } from '@ui/components/CombatSheetTab';
+import { CombatSheetTab, type WeaponAttackOptions } from '@ui/components/CombatSheetTab';
 import { CyberwareSheetTab } from '@ui/components/CyberwareSheetTab';
 import { DiceRollerDrawer } from '@ui/components/DiceRollerDrawer';
+import { InventorySheetTab } from '@ui/components/InventorySheetTab';
 import { LifepathEditor } from '@ui/components/LifepathEditor';
 import { NetrunningSheetTab } from '@ui/components/NetrunningSheetTab';
 import { RoleAbilitiesPanel } from '@ui/components/RoleAbilitiesPanel';
@@ -117,11 +123,21 @@ export function CharacterSheetPage() {
   const [aimedShot, setAimedShot] = useState(false);
   const [deathSaveRollCount, setDeathSaveRollCount] = useState(0);
   const [berserkActive, setBerserkActive] = useState(false);
+  const [lastAttackCheck, setLastAttackCheck] = useState<{
+    weaponId: string;
+    result: InterlockCheckResult;
+  } | null>(null);
 
   const character: CharacterRecord | null = useMemo(() => {
     void revision;
     if (!ready || !id) return null;
     return store.characters.getById(id);
+  }, [ready, id, revision, store]);
+
+  const transactions = useMemo(() => {
+    void revision;
+    if (!ready || !id) return [];
+    return store.transactions.listByCharacter(id);
   }, [ready, id, revision, store]);
 
   const injuryPenalties = useMemo(
@@ -229,8 +245,8 @@ export function CharacterSheetPage() {
     modifier?: number;
     dv?: number;
     applyWoundPenalty?: boolean;
-  }) {
-    if (!character || !derived) return;
+  }): Promise<InterlockCheckResult | null> {
+    if (!character || !derived) return null;
     const spent = Math.min(luckToSpend, character.currentLuck);
     const injuryActionPenalty =
       params.applyWoundPenalty === false ? 0 : injuryPenalties.allActionsPenalty;
@@ -252,6 +268,7 @@ export function CharacterSheetPage() {
       await patchCharacter({ currentLuck: Math.max(0, character.currentLuck - spent) });
     }
     pushRoll(result);
+    return result;
   }
 
   function handleRollInitiative() {
@@ -568,22 +585,230 @@ export function CharacterSheetPage() {
     await patchCharacter({ netrunning: nextNetrunning }, `${name} removido do Cyberdeck.`);
   }
 
-  function handleAttackWeaponItem(item: CharacterItemRecord) {
-    if (!derived) return;
+  async function handleAttackWeaponItem(item: CharacterItemRecord, options?: WeaponAttackOptions) {
+    if (!character || !derived) return;
     const skillId = typeof item.details.skillId === 'string' ? item.details.skillId : 'handgun';
     const skillDef = COMPENDIUM.skills.find((s) => s.id === skillId);
     const skillLvl = skillMap.get(skillId)?.level ?? 0;
     const isMelee = skillId === 'melee-weapon' || skillId === 'brawling' || skillId === 'martial-arts';
-    const smartBonus = item.rebuildType === 'smart' ? 1 : 0;
+    const mod2077 = computeWeapon2077Modifiers({
+      weapon: item,
+      cyberware: character.cyberware,
+      aimedShot,
+      ricochetShot: Boolean(options?.ricochetShot),
+      techCharged: Boolean(options?.techCharged),
+    });
     const soloAttackBonus = soloBonuses?.attackCheck ?? 0;
     const injuryAttackPenalty = isMelee ? injuryPenalties.meleePenalty : injuryPenalties.rangedPenalty;
 
-    void executeCheckRoll({
-      label: `Ataque: ${item.name}`,
+    const suffix = options?.ricochetShot
+      ? ' [Ricochete]'
+      : options?.techCharged
+        ? ' [Tech Carregada]'
+        : '';
+
+    const result = await executeCheckRoll({
+      label: `Ataque: ${item.name}${suffix}`,
       statValue: derived.effectiveStats[skillDef?.stat ?? 'REF'],
       skillLevel: skillLvl,
-      modifier: smartBonus + soloAttackBonus + injuryAttackPenalty,
+      modifier: mod2077.totalModifier + soloAttackBonus + injuryAttackPenalty,
+      dv: options?.targetDv,
     });
+    if (result) {
+      setLastAttackCheck({ weaponId: item.id, result });
+    }
+  }
+
+  async function handleSmartSecondAttempt(item: CharacterItemRecord, targetDv?: number) {
+    if (!character) return;
+    const spent = Math.min(luckToSpend, character.currentLuck);
+    const result = rollSmartSecondAttempt({
+      weaponName: item.name,
+      luckSpent: spent,
+      originalPenalties: extraModifier + (aimedShot ? -8 : 0),
+      dv: targetDv,
+    });
+    if (spent > 0) {
+      setLuckToSpend(0);
+      await patchCharacter({ currentLuck: Math.max(0, character.currentLuck - spent) });
+    }
+    pushRoll(result);
+  }
+
+  async function handleRecordWalletTransaction(params: {
+    delta: number;
+    description: string;
+    category: TransactionCategory;
+  }) {
+    if (!character) return;
+    const nextBalance = character.eurobucks + params.delta;
+    if (nextBalance < 0) {
+      setFeedback({
+        kind: 'error',
+        text: `Saldo insuficiente em Eurobucks (${character.eurobucks} eb disponíveis).`,
+      });
+      return;
+    }
+    await store.transactions.add({
+      characterId: character.id,
+      delta: params.delta,
+      description: params.description,
+      category: params.category,
+    });
+    await patchCharacter(
+      { eurobucks: nextBalance },
+      `${params.description} (${params.delta >= 0 ? `+${params.delta}` : params.delta} eb · Saldo: ${nextBalance} eb).`,
+    );
+  }
+
+  async function handlePurchaseItem(params: {
+    cost: number;
+    description: string;
+    item?: Omit<CharacterItemRecord, 'id' | 'characterId'>;
+    cyberwareDefId?: string;
+  }) {
+    if (!character) return;
+    if (character.eurobucks < params.cost) {
+      setFeedback({
+        kind: 'error',
+        text: `Eurobucks insuficientes: precisa de ${params.cost} eb (saldo: ${character.eurobucks} eb).`,
+      });
+      return;
+    }
+
+    const nextBalance = character.eurobucks - params.cost;
+    await store.transactions.add({
+      characterId: character.id,
+      delta: -params.cost,
+      description: params.description,
+      category: 'purchase',
+    });
+
+    if (params.item) {
+      await patchCharacter(
+        {
+          eurobucks: nextBalance,
+          items: [...character.items, params.item],
+        },
+        `${params.description} (-${params.cost} eb).`,
+      );
+      return;
+    }
+
+    if (params.cyberwareDefId) {
+      const def = COMPENDIUM.cyberware.find((c) => c.id === params.cyberwareDefId);
+      if (def) {
+        const hl = rollHumanityDice(def.humanityLossDice);
+        const nextCyberware = [
+          ...character.cyberware,
+          {
+            itemId: def.id,
+            name: def.name,
+            category: def.category,
+            era: '2070s' as const,
+            isBorgware: def.isBorgware,
+            isFreeCreation: false,
+            parentCyberwareId: null,
+            optionSlotsUsed: def.optionSlotsUsed,
+            optionSlotsProvided: def.optionSlotsProvided,
+            humanityLoss: hl,
+            maxHumanityPenalty: def.maxHumanityPenalty,
+            installed: true,
+            details: { install: def.install, cost: params.cost },
+          },
+        ];
+        const nextHumanity = character.currentHumanity - hl;
+        const nextLog =
+          hl > 0
+            ? [
+                {
+                  delta: -hl,
+                  reason: `Compra & Instalação: ${def.name}`,
+                  sourceType: 'cyberware' as HumanitySourceType,
+                },
+                ...character.humanityLog,
+              ]
+            : character.humanityLog;
+        await patchCharacter(
+          {
+            eurobucks: nextBalance,
+            cyberware: nextCyberware,
+            currentHumanity: nextHumanity,
+            humanityLog: nextLog,
+          },
+          `${def.name} comprado e instalado (-${params.cost} eb${hl > 0 ? `, -${hl} HL` : ''}).`,
+        );
+      }
+    }
+  }
+
+  async function handleUpdateInventoryItem(itemId: string, patch: Partial<CharacterItemRecord>) {
+    if (!character) return;
+    const nextItems = character.items.map((item) =>
+      item.id === itemId ? { ...item, ...patch } : item,
+    );
+    await patchCharacter({ items: nextItems });
+  }
+
+  async function handleRemoveInventoryItem(itemId: string, name: string) {
+    if (!character) return;
+    const nextItems = character.items.filter((item) => item.id !== itemId);
+    await patchCharacter({ items: nextItems }, `${name} removido do inventário.`);
+  }
+
+  async function handleCreateHomebrewItem(item: Omit<CharacterItemRecord, 'id' | 'characterId'>) {
+    if (!character) return;
+    await patchCharacter(
+      { items: [...character.items, item] },
+      `Item Homebrew criado: ${item.name}.`,
+    );
+  }
+
+  async function handleCreateHomebrewCyberware(params: {
+    name: string;
+    category: CyberwareCategory;
+    humanityLossDice: string;
+    optionSlotsUsed: number;
+    description: string;
+  }) {
+    if (!character) return;
+    const hl = rollHumanityDice(params.humanityLossDice);
+    const nextCyberware = [
+      ...character.cyberware,
+      {
+        itemId: `homebrew-cw-${Date.now().toString(36)}`,
+        name: params.name,
+        category: params.category,
+        era: '2070s' as const,
+        isBorgware: false,
+        isFreeCreation: false,
+        parentCyberwareId: null,
+        optionSlotsUsed: params.optionSlotsUsed,
+        optionSlotsProvided: 0,
+        humanityLoss: hl,
+        maxHumanityPenalty: hl > 0 ? 2 : 0,
+        installed: true,
+        details: { homebrew: true, description: params.description },
+      },
+    ];
+    await patchCharacter(
+      {
+        cyberware: nextCyberware,
+        currentHumanity: character.currentHumanity - hl,
+        humanityLog:
+          hl > 0
+            ? [
+                {
+                  delta: -hl,
+                  reason: `Cyberware Homebrew: ${params.name}`,
+                  sourceType: 'cyberware' as HumanitySourceType,
+                },
+                ...character.humanityLog,
+              ]
+            : character.humanityLog,
+      },
+      `Cyberware Homebrew criado: ${params.name}${hl > 0 ? ` (-${hl} HL)` : ''}.`,
+    );
   }
 
   function handleRollCustomDamage(diceCount: number, isPowerWeapon: boolean, customLabel?: string) {
@@ -1179,7 +1404,7 @@ export function CharacterSheetPage() {
         </div>
       )}
 
-      {/* TAB 2: Combat (Health, Armor Ablation, Ammo, Critical Injuries & Stabilization) */}
+      {/* TAB 2: Combat (Health, Armor Ablation, Ammo, 2070s Weapons, Critical Injuries & Stabilization) */}
       {activeTab === 'combat' && (
         <CombatSheetTab
           currentHp={character.currentHp}
@@ -1187,9 +1412,12 @@ export function CharacterSheetPage() {
           injuryPenalties={injuryPenalties}
           deathSaveRollCount={deathSaveRollCount}
           damageDeflection={soloBonuses?.damageDeflection ?? 0}
+          aimedShot={aimedShot}
+          cyberware={character.cyberware}
           weapons={character.items.filter((i) => i.itemType === 'weapon')}
           armors={character.items.filter((i) => i.itemType === 'armor')}
           injuries={character.injuries}
+          lastAttackCheck={lastAttackCheck}
           firstAidBase={derived.effectiveStats.TECH + (skillMap.get('first-aid')?.level ?? 0)}
           paramedicBase={derived.effectiveStats.TECH + (skillMap.get('paramedic')?.level ?? 0)}
           onApplyDamage={handleApplyCombatDamage}
@@ -1205,13 +1433,14 @@ export function CharacterSheetPage() {
             );
           }}
           onUpdateAmmo={handleUpdateAmmo}
-          onAttackWeapon={handleAttackWeaponItem}
-          onDamageWeapon={(weapon, formula) => {
+          onAttackWeapon={(weapon, opts) => void handleAttackWeaponItem(weapon, opts)}
+          onSmartSecondAttempt={(weapon, dv) => void handleSmartSecondAttempt(weapon, dv)}
+          onDamageWeapon={(weapon, formula, techCharged) => {
             const parsed = parseDamageDice(formula);
             handleRollCustomDamage(
               parsed.diceCount,
               weapon.rebuildType === 'power',
-              `Dano: ${weapon.name} (${formula})`,
+              `Dano: ${weapon.name} (${formula}${techCharged ? ' · Tech ½ SP' : ''})`,
             );
           }}
           onAddInjury={handleAddInjury}
@@ -1463,106 +1692,37 @@ export function CharacterSheetPage() {
         </div>
       )}
 
-      {/* TAB 3: Equipment & Cyberware Snapshot */}
+      {/* TAB 7: Inventory, Economy, Lifestyle & Homebrew */}
       {activeTab === 'equipment' && (
-        <div className="hud-grid">
-          <article className="hud-card">
-            <div className="hud-card-header">
-              <h2 className="hud-card-title">
-                <Shield size={17} aria-hidden="true" />
-                <span>Cyberware Instalado ({character.cyberware.length})</span>
-              </h2>
-            </div>
-            {character.cyberware.length === 0 ? (
-              <p className="compendium-meta">Nenhum cyberware instalado.</p>
-            ) : (
-              <p className="compendium-tags">
-                {character.cyberware.map((cw) => (
-                  <span key={cw.id} className={cw.isFreeCreation ? 'tag-highlight' : undefined}>
-                    {cw.name}
-                    {cw.isFreeCreation ? ' (Grátis)' : ` · HL ${cw.humanityLoss}`}
-                  </span>
-                ))}
-              </p>
-            )}
-          </article>
-
-          <article className="hud-card">
-            <div className="hud-card-header">
-              <h2 className="hud-card-title">
-                <Backpack size={17} aria-hidden="true" />
-                <span>Inventário &amp; Arsenal ({character.items.length})</span>
-              </h2>
-            </div>
-            {character.items.length === 0 ? (
-              <p className="compendium-meta">Nenhum item no inventário.</p>
-            ) : (
-              <div className="skill-editor-grid">
-                {character.items.map((item) => {
-                  const isWeapon = item.itemType === 'weapon';
-                  const damageFormula =
-                    typeof item.details.damage === 'string' ? item.details.damage : '3d6';
-                  const skillId =
-                    typeof item.details.skillId === 'string' ? item.details.skillId : 'handgun';
-                  const skillDef = COMPENDIUM.skills.find((s) => s.id === skillId);
-                  const skillLvl = skillMap.get(skillId)?.level ?? 0;
-                  const smartBonus = item.rebuildType === 'smart' ? 1 : 0;
-                  const soloAttackBonus = soloBonuses?.attackCheck ?? 0;
-
-                  return (
-                    <div key={item.id} className="skill-row-card">
-                      <div className="skill-row-info">
-                        <strong>{item.name}</strong>
-                        <span className="char-role-line">
-                          {isWeapon ? `${damageFormula}` : item.itemType}
-                          {item.rebuildType !== 'none' ? ` · ${item.rebuildType.toUpperCase()}` : ''}
-                          {item.spMax !== null ? ` · SP ${item.spCurrent ?? item.spMax}` : ''}
-                          {item.ammoMax !== null
-                            ? ` · Munição ${item.ammoCurrent ?? item.ammoMax}/${item.ammoMax}`
-                            : ''}
-                        </span>
-                      </div>
-                      {isWeapon && (
-                        <div className="char-card-actions">
-                          <button
-                            type="button"
-                            className="ip-upgrade-btn"
-                            aria-label={`Atacar com ${item.name}`}
-                            onClick={() =>
-                              void executeCheckRoll({
-                                label: `Ataque: ${item.name}`,
-                                statValue: derived.effectiveStats[skillDef?.stat ?? 'REF'],
-                                skillLevel: skillLvl,
-                                modifier: smartBonus + soloAttackBonus,
-                              })
-                            }
-                          >
-                            <Dices size={12} aria-hidden="true" /> Atacar
-                          </button>
-                          <button
-                            type="button"
-                            className="ip-upgrade-btn"
-                            aria-label={`Rolar dano de ${item.name}`}
-                            onClick={() => {
-                              const parsed = parseDamageDice(damageFormula);
-                              handleRollCustomDamage(
-                                parsed.diceCount,
-                                item.rebuildType === 'power',
-                                `Dano: ${item.name} (${damageFormula})`,
-                              );
-                            }}
-                          >
-                            <Flame size={12} aria-hidden="true" /> {damageFormula}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </article>
-        </div>
+        <InventorySheetTab
+          eurobucks={character.eurobucks}
+          lifestyle={character.lifestyle}
+          housing={character.housing}
+          items={character.items}
+          transactions={transactions}
+          onRecordWalletTransaction={handleRecordWalletTransaction}
+          onUpdateLifestyleHousing={async (nextLifestyle, nextHousing) => {
+            await patchCharacter(
+              { lifestyle: nextLifestyle, housing: nextHousing },
+              `Lifestyle e moradia atualizados: ${nextLifestyle} · ${nextHousing}.`,
+            );
+          }}
+          onApplyMonthlyHumanity={handleAdjustHumanity}
+          onPurchaseItem={handlePurchaseItem}
+          onUpdateItem={handleUpdateInventoryItem}
+          onRemoveItem={handleRemoveInventoryItem}
+          onCreateHomebrewItem={handleCreateHomebrewItem}
+          onCreateHomebrewCyberware={handleCreateHomebrewCyberware}
+          onAttackWeapon={(weapon) => void handleAttackWeaponItem(weapon)}
+          onDamageWeapon={(weapon, formula) => {
+            const parsed = parseDamageDice(formula);
+            handleRollCustomDamage(
+              parsed.diceCount,
+              weapon.rebuildType === 'power',
+              `Dano: ${weapon.name} (${formula})`,
+            );
+          }}
+        />
       )}
 
       {/* TAB 4: Lifepath Editor */}

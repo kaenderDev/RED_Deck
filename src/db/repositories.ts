@@ -16,6 +16,7 @@ import {
   type CharacterSkillRecord,
   type CharacterStatRecord,
   type CharacterSummary,
+  type CharacterTransactionRecord,
   type CreateCampaignInput,
   type CreateCharacterInput,
   type CyberwareCategory,
@@ -27,6 +28,7 @@ import {
   type RebuildType,
   type RoleName,
   type StatKey,
+  type TransactionCategory,
   type UpdateCampaignInput,
   type UpdateCharacterInput,
 } from './types';
@@ -1030,5 +1032,61 @@ export class CharacterRepository {
       await this.db.persist();
     }
     return deleted;
+  }
+}
+
+export class TransactionRepository {
+  private readonly db: RedDeckDatabase;
+
+  constructor(db: RedDeckDatabase) {
+    this.db = db;
+  }
+
+  listByCharacter(characterId: string): CharacterTransactionRecord[] {
+    const rows = this.db.queryAll<Record<string, unknown>>(
+      `SELECT id, character_id, delta, description, category, created_at
+       FROM character_transactions
+       WHERE character_id = ?
+       ORDER BY created_at DESC`,
+      [characterId],
+    );
+    return rows.map((row) => ({
+      id: String(row.id),
+      characterId: String(row.character_id),
+      delta: Number(row.delta),
+      description: String(row.description),
+      category: String(row.category) as TransactionCategory,
+      createdAt: String(row.created_at),
+    }));
+  }
+
+  async add(input: {
+    characterId: string;
+    delta: number;
+    description: string;
+    category?: TransactionCategory;
+  }): Promise<CharacterTransactionRecord> {
+    const record: CharacterTransactionRecord = {
+      id: createId(),
+      characterId: input.characterId,
+      delta: Math.trunc(input.delta),
+      description: input.description.trim() || 'Transação de Eurobucks',
+      category: input.category ?? 'general',
+      createdAt: new Date().toISOString(),
+    };
+    this.db.execute(
+      `INSERT INTO character_transactions (id, character_id, delta, description, category, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        record.id,
+        record.characterId,
+        record.delta,
+        record.description,
+        record.category,
+        record.createdAt,
+      ],
+    );
+    await this.db.persist();
+    return record;
   }
 }

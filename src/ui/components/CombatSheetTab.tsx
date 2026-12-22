@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Activity,
+  Crosshair,
   Dices,
   Flame,
   HeartPulse,
@@ -8,9 +9,11 @@ import {
   Shield,
   Skull,
   Trash2,
+  Zap,
 } from 'lucide-react';
 import { COMPENDIUM, type CriticalInjuryDefinition } from '@data/index';
 import type {
+  CharacterCyberwareRecord,
   CharacterInjuryRecord,
   CharacterItemRecord,
   InjuryLocation,
@@ -18,11 +21,21 @@ import type {
 } from '@db/types';
 import {
   calculateIncomingDamage,
+  canTriggerSmartSecondAttempt,
+  computeWeapon2077Modifiers,
   parseDamageDice,
   rollCriticalInjury,
+  TECH_CHARGE_MAX_ROUNDS,
   type ActiveInjuryPenalties,
   type DerivedCharacterMetrics,
+  type InterlockCheckResult,
 } from '@rules/index';
+
+export interface WeaponAttackOptions {
+  ricochetShot: boolean;
+  techCharged: boolean;
+  targetDv?: number;
+}
 
 interface CombatSheetTabProps {
   currentHp: number;
@@ -30,9 +43,12 @@ interface CombatSheetTabProps {
   injuryPenalties: ActiveInjuryPenalties;
   deathSaveRollCount: number;
   damageDeflection: number;
+  aimedShot: boolean;
+  cyberware: CharacterCyberwareRecord[];
   weapons: CharacterItemRecord[];
   armors: CharacterItemRecord[];
   injuries: CharacterInjuryRecord[];
+  lastAttackCheck: { weaponId: string; result: InterlockCheckResult } | null;
   firstAidBase: number;
   paramedicBase: number;
   onApplyDamage: (params: {
@@ -44,8 +60,9 @@ interface CombatSheetTabProps {
   onRepairArmor: (armorId: string) => Promise<void>;
   onHealRestDay: () => Promise<void>;
   onUpdateAmmo: (itemId: string, nextAmmo: number, ammoType?: string) => Promise<void>;
-  onAttackWeapon: (item: CharacterItemRecord) => void;
-  onDamageWeapon: (item: CharacterItemRecord, diceFormula: string) => void;
+  onAttackWeapon: (item: CharacterItemRecord, options?: WeaponAttackOptions) => void;
+  onSmartSecondAttempt: (item: CharacterItemRecord, targetDv?: number) => void;
+  onDamageWeapon: (item: CharacterItemRecord, diceFormula: string, techCharged?: boolean) => void;
   onAddInjury: (injury: CriticalInjuryDefinition) => Promise<void>;
   onUpdateInjuryStatus: (injuryId: string, status: InjuryStatus) => Promise<void>;
   onRemoveInjury: (injuryId: string) => Promise<void>;
@@ -68,9 +85,12 @@ export function CombatSheetTab({
   injuryPenalties,
   deathSaveRollCount,
   damageDeflection,
+  aimedShot,
+  cyberware,
   weapons,
   armors,
   injuries,
+  lastAttackCheck,
   firstAidBase,
   paramedicBase,
   onApplyDamage,
@@ -78,6 +98,7 @@ export function CombatSheetTab({
   onHealRestDay,
   onUpdateAmmo,
   onAttackWeapon,
+  onSmartSecondAttempt,
   onDamageWeapon,
   onAddInjury,
   onUpdateInjuryStatus,
@@ -94,6 +115,11 @@ export function CombatSheetTab({
   const [ignoreArmor, setIgnoreArmor] = useState(false);
   const [useDeflection, setUseDeflection] = useState(damageDeflection > 0);
   const [manualInjuryId, setManualInjuryId] = useState(COMPENDIUM.criticalInjuries[0].id);
+
+  // Per-weapon 2070s state (Ricochet toggle, Tech Charge rounds 0..20, optional target DV for Smart 2nd attempt)
+  const [ricochetMap, setRicochetMap] = useState<Record<string, boolean>>({});
+  const [techChargeRounds, setTechChargeRounds] = useState<Record<string, number>>({});
+  const [targetDvInput, setTargetDvInput] = useState('15');
 
   const primaryArmor = useMemo(() => {
     const equipped = armors.filter((a) => a.equipped && !a.details.isShield);
@@ -133,6 +159,7 @@ export function CombatSheetTab({
   );
 
   const totalDeathSavePenalty = injuryPenalties.baseDeathSavePenalty + deathSaveRollCount;
+  const parsedTargetDv = targetDvInput.trim() === '' ? undefined : Number(targetDvInput);
 
   async function handleConfirmDamage() {
     const summary =
@@ -160,6 +187,18 @@ export function CombatSheetTab({
     const def = COMPENDIUM.criticalInjuries.find((i) => i.id === manualInjuryId);
     if (def) {
       await onAddInjury(def);
+    }
+  }
+
+  function handleFireWeapon(weapon: CharacterItemRecord, ricochetShot: boolean, isTechCharged: boolean) {
+    onAttackWeapon(weapon, {
+      ricochetShot,
+      techCharged: isTechCharged,
+      targetDv: parsedTargetDv !== undefined && !Number.isNaN(parsedTargetDv) ? parsedTargetDv : undefined,
+    });
+    if (isTechCharged) {
+      // Firing discharges a charged Tech weapon
+      setTechChargeRounds((prev) => ({ ...prev, [weapon.id]: 0 }));
     }
   }
 
@@ -373,10 +412,23 @@ export function CombatSheetTab({
         </article>
       </div>
 
-      {/* Equipped Weapons & Ammo Control */}
+      {/* Equipped Weapons, Ammo & 2070s Power/Smart/Tech Mechanics */}
       <div className="hud-panel form-panel" style={{ marginBottom: 0 }}>
         <div className="hud-card-header">
-          <h2 className="compendium-section-title">Armas &amp; Munição ({weapons.length})</h2>
+          <h2 className="compendium-section-title">
+            <Crosshair size={16} aria-hidden="true" /> Armas, Munição &amp; Rebuilds 2070s ({weapons.length})
+          </h2>
+          <label className="inline-check" style={{ gap: '0.4rem' }}>
+            <span>DV do Alvo:</span>
+            <input
+              type="number"
+              className="char-folder-select"
+              style={{ width: '72px' }}
+              aria-label="DV do alvo para ataque"
+              value={targetDvInput}
+              onChange={(e) => setTargetDvInput(e.target.value)}
+            />
+          </label>
         </div>
 
         {weapons.length === 0 ? (
@@ -386,18 +438,47 @@ export function CombatSheetTab({
             {weapons.map((weapon) => {
               const damageFormula =
                 typeof weapon.details.damage === 'string' ? weapon.details.damage : '3d6';
-              const rof = typeof weapon.details.rof === 'number' ? weapon.details.rof : 1;
               const ammoMax = weapon.ammoMax;
               const ammoCurrent = weapon.ammoCurrent ?? ammoMax ?? 0;
               const parsed = parseDamageDice(damageFormula);
+
+              const isPower = weapon.rebuildType === 'power';
+              const isSmart = weapon.rebuildType === 'smart';
+              const isTech = weapon.rebuildType === 'tech';
+
+              const ricochetActive = Boolean(ricochetMap[weapon.id]);
+              const chargeLeft = techChargeRounds[weapon.id] ?? 0;
+              const isTechCharged = isTech && chargeLeft > 0;
+
+              const mod2077 = computeWeapon2077Modifiers({
+                weapon,
+                cyberware,
+                aimedShot,
+                ricochetShot: ricochetActive,
+                techCharged: isTechCharged,
+              });
+
+              const smartRetryEligible =
+                mod2077.canUseSmartSecondAttempt &&
+                lastAttackCheck?.weaponId === weapon.id &&
+                canTriggerSmartSecondAttempt(
+                  lastAttackCheck.result,
+                  parsedTargetDv !== undefined && !Number.isNaN(parsedTargetDv)
+                    ? parsedTargetDv
+                    : null,
+                );
 
               return (
                 <article key={weapon.id} className="hud-card">
                   <div className="hud-card-header">
                     <div>
-                      <h3 className="hud-card-title">{weapon.name}</h3>
+                      <h3 className="hud-card-title">
+                        {weapon.name}
+                        {weapon.isHomebrew ? ' · Homebrew' : ''}
+                      </h3>
                       <p className="char-role-line">
-                        {damageFormula} · ROF {rof}
+                        {damageFormula} · ROF {mod2077.effectiveRof}
+                        {isTechCharged ? ' (Carregada)' : ''}
                         {weapon.rebuildType !== 'none'
                           ? ` · ${weapon.rebuildType.toUpperCase()}`
                           : ''}
@@ -405,6 +486,92 @@ export function CombatSheetTab({
                     </div>
                     <span className="hud-badge">{parsed.diceCount}d6</span>
                   </div>
+
+                  {/* 2070s Power / Smart / Tech Controls */}
+                  {weapon.rebuildType !== 'none' && (
+                    <div className="ammo-controls">
+                      {isPower && (
+                        <label className="inline-check">
+                          <input
+                            type="checkbox"
+                            checked={ricochetActive}
+                            onChange={(e) =>
+                              setRicochetMap((prev) => ({
+                                ...prev,
+                                [weapon.id]: e.target.checked,
+                              }))
+                            }
+                          />
+                          <span>
+                            Ricochet Shot ({aimedShot ? 'ignora -4 em Tiro Mirado' : '-4 ataque'}) ·
+                            +5 Crítico
+                          </span>
+                        </label>
+                      )}
+
+                      {isTech && (
+                        <div className="header-actions" style={{ alignItems: 'center' }}>
+                          <button
+                            type="button"
+                            className={isTechCharged ? 'btn-primary' : 'btn-secondary'}
+                            style={{ padding: '0.32rem 0.65rem', fontSize: '0.76rem' }}
+                            onClick={() =>
+                              setTechChargeRounds((prev) => ({
+                                ...prev,
+                                [weapon.id]: isTechCharged ? 0 : TECH_CHARGE_MAX_ROUNDS,
+                              }))
+                            }
+                          >
+                            <Zap size={13} aria-hidden="true" />
+                            {isTechCharged
+                              ? `Carregada (${chargeLeft}/${TECH_CHARGE_MAX_ROUNDS} rd)`
+                              : 'Carregar Tech (Move Action)'}
+                          </button>
+                          {isTechCharged && (
+                            <button
+                              type="button"
+                              className="ip-upgrade-btn"
+                              onClick={() =>
+                                setTechChargeRounds((prev) => ({
+                                  ...prev,
+                                  [weapon.id]: Math.max(0, (prev[weapon.id] ?? 0) - 1),
+                                }))
+                              }
+                            >
+                              -1 Rodada
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {isSmart && mod2077.canUseSmartSecondAttempt && (
+                        <div className="header-actions">
+                          <button
+                            type="button"
+                            className={smartRetryEligible ? 'btn-primary' : 'btn-secondary'}
+                            style={{ padding: '0.32rem 0.65rem', fontSize: '0.76rem' }}
+                            aria-label={`Segunda tentativa Smart de ${weapon.name}`}
+                            onClick={() =>
+                              onSmartSecondAttempt(
+                                weapon,
+                                parsedTargetDv !== undefined && !Number.isNaN(parsedTargetDv)
+                                  ? parsedTargetDv
+                                  : undefined,
+                              )
+                            }
+                          >
+                            <Dices size={13} aria-hidden="true" />
+                            2ª Tentativa Smart (14 + 1d10)
+                            {smartRetryEligible ? ' · Disponível!' : ''}
+                          </button>
+                        </div>
+                      )}
+
+                      {mod2077.notes.length > 0 && (
+                        <p className="compendium-meta">{mod2077.notes.join(' · ')}</p>
+                      )}
+                    </div>
+                  )}
 
                   {ammoMax !== null && (
                     <div className="ammo-controls">
@@ -441,7 +608,7 @@ export function CombatSheetTab({
                         <button
                           type="button"
                           className="ip-upgrade-btn"
-                          disabled={ammoCurrent < 3}
+                          disabled={ammoCurrent < 3 || isTechCharged}
                           onClick={() => void onUpdateAmmo(weapon.id, Math.max(0, ammoCurrent - 3))}
                         >
                           -3 Rajada
@@ -449,7 +616,7 @@ export function CombatSheetTab({
                         <button
                           type="button"
                           className="ip-upgrade-btn"
-                          disabled={ammoCurrent < 10}
+                          disabled={ammoCurrent < 10 || isTechCharged}
                           onClick={() => void onUpdateAmmo(weapon.id, Math.max(0, ammoCurrent - 10))}
                         >
                           -10 Autofire
@@ -470,18 +637,24 @@ export function CombatSheetTab({
                     <button
                       type="button"
                       className="btn-secondary"
-                      onClick={() => onAttackWeapon(weapon)}
+                      aria-label={`Atacar com ${weapon.name}`}
+                      onClick={() => handleFireWeapon(weapon, ricochetActive, isTechCharged)}
                     >
                       <Dices size={14} aria-hidden="true" />
                       Atacar
+                      {mod2077.totalModifier !== 0
+                        ? ` (${mod2077.totalModifier > 0 ? `+${mod2077.totalModifier}` : mod2077.totalModifier})`
+                        : ''}
                     </button>
                     <button
                       type="button"
                       className="btn-primary"
-                      onClick={() => onDamageWeapon(weapon, damageFormula)}
+                      aria-label={`Rolar dano de ${weapon.name}`}
+                      onClick={() => onDamageWeapon(weapon, damageFormula, isTechCharged)}
                     >
                       <Flame size={14} aria-hidden="true" />
-                      Dano ({damageFormula})
+                      Dano ({damageFormula}
+                      {isTechCharged ? ' · ½ SP' : ''})
                     </button>
                   </div>
                 </article>
