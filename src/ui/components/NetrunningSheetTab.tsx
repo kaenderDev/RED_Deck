@@ -2,8 +2,10 @@ import { useMemo, useState } from 'react';
 import {
   Cpu,
   Dices,
+  Flame,
   Layers,
   Lock,
+  LogOut,
   Plus,
   RotateCcw,
   Shield,
@@ -19,7 +21,15 @@ import {
   type QuickhackDefinition,
 } from '@data/index';
 import type { CharacterCyberwareRecord, CharacterNetrunningRecord } from '@db/types';
-import { computeNetrunningOverview } from '@rules/index';
+import {
+  computeNetrunningOverview,
+  getQuickhackDuration,
+  getTargetQuickhackPasswalls,
+  isProgramDerezzed,
+  validateAddHardware,
+  validateAddProgram,
+  validateCyberdeckChange,
+} from '@rules/index';
 
 interface NetrunningSheetTabProps {
   interfaceRank: number;
@@ -34,20 +44,25 @@ interface NetrunningSheetTabProps {
   onAdjustProgramRez: (entryId: string, nextRez: number) => Promise<void>;
   onRemoveNetrunningEntry: (entryId: string, name: string) => Promise<void>;
   onRollNetAction: (params: { label: string; statValue: number; modifier?: number; dv?: number }) => void;
+  onRollNetDamage: (diceCount: number, label: string) => void;
 }
 
 const NET_ACTIONS_QUICK = [
   { id: 'jack-in', label: 'Jack In (vs WILL + 1d10)', booster: null },
   { id: 'scanner', label: 'Scanner (NET Action)', booster: null },
-  { id: 'breach', label: 'Breach / Backdoor', booster: 'breach' },
   { id: 'pathfinder', label: 'Pathfinder', booster: 'pathfinder' },
-  { id: 'cloak', label: 'Cloak', booster: 'cloak' },
+  { id: 'breach', label: 'Breach / Backdoor', booster: 'breach' },
   { id: 'slide', label: 'Slide', booster: null },
-  { id: 'zap', label: 'Zap (1d6 dano)', booster: null },
+  { id: 'speed', label: 'Speed (vs Black ICE)', booster: 'speed' },
+  { id: 'zap', label: 'Zap (Ataque)', booster: null },
+  { id: 'cloak', label: 'Cloak', booster: 'cloak' },
   { id: 'control', label: 'Control Node', booster: null },
   { id: 'eye-dee', label: 'Eye-Dee', booster: null },
   { id: 'virus', label: 'Virus', booster: null },
 ] as const;
+
+const PROGRAM_MAP = new Map(COMPENDIUM.programs.map((p) => [p.id, p]));
+const HARDWARE_MAP = new Map(COMPENDIUM.cyberdeckHardware.map((h) => [h.id, h]));
 
 export function NetrunningSheetTab({
   interfaceRank,
@@ -62,9 +77,14 @@ export function NetrunningSheetTab({
   onAdjustProgramRez,
   onRemoveNetrunningEntry,
   onRollNetAction,
+  onRollNetDamage,
 }: NetrunningSheetTabProps) {
   const [directConnection, setDirectConnection] = useState(false);
   const [showLockedQuickhacks, setShowLockedQuickhacks] = useState(false);
+  const [targetSelfIceCount, setTargetSelfIceCount] = useState(0);
+  const [jackedIn, setJackedIn] = useState(false);
+  const [passwallsBreached, setPasswallsBreached] = useState(0);
+  const [deckWarning, setDeckWarning] = useState<string | null>(null);
   const [selectedProgramId, setSelectedProgramId] = useState(COMPENDIUM.programs[0].id);
   const [selectedHardwareId, setSelectedHardwareId] = useState(COMPENDIUM.cyberdeckHardware[0].id);
 
@@ -76,6 +96,16 @@ export function NetrunningSheetTab({
         netrunning,
       }),
     [interfaceRank, cyberware, netrunning],
+  );
+
+  const targetPasswallPlan = useMemo(
+    () =>
+      getTargetQuickhackPasswalls({
+        targetSelfIceCount,
+        interfaceRank,
+        directConnection,
+      }),
+    [targetSelfIceCount, interfaceRank, directConnection],
   );
 
   const currentDeck = netrunning.find((e) => e.entryType === 'cyberdeck') ?? null;
@@ -93,14 +123,70 @@ export function NetrunningSheetTab({
   const selectedProgram = COMPENDIUM.programs.find((p) => p.id === selectedProgramId);
   const selectedHardware = COMPENDIUM.cyberdeckHardware.find((h) => h.id === selectedHardwareId);
 
-  const canAddProgram = Boolean(
-    selectedProgram && overview.slots.deckBaseSlots > 0 && overview.slots.availableDeckSlots >= 1,
-  );
-  const canAddHardware = Boolean(
-    selectedHardware &&
-      overview.slots.deckBaseSlots > 0 &&
-      overview.slots.availableHardwareSlots >= selectedHardware.slotsRequired,
-  );
+  const programValidation = selectedProgram
+    ? validateAddProgram(netrunning, cyberware, selectedProgram)
+    : { allowed: false, reason: 'Selecione um programa.' };
+  const hardwareValidation = selectedHardware
+    ? validateAddHardware(netrunning, cyberware, selectedHardware)
+    : { allowed: false, reason: 'Selecione um hardware.' };
+
+  const activeEffectBadges = useMemo(() => {
+    const badges: string[] = [];
+    if (overview.boosters.breach > 0) badges.push(`Breach +${overview.boosters.breach}`);
+    if (overview.boosters.pathfinder > 0) badges.push(`Pathfinder +${overview.boosters.pathfinder}`);
+    if (overview.boosters.cloak > 0) badges.push(`Cloak +${overview.boosters.cloak}`);
+    if (overview.boosters.speed > 0) badges.push(`Speed +${overview.boosters.speed}`);
+    if (overview.boosters.armorReduction > 0) {
+      badges.push(`Armor (-${overview.boosters.armorReduction} dano cerebral)`);
+    }
+    if (overview.boosters.flakActive) badges.push('Flak (ATK Black ICE = 0)');
+    if (overview.boosters.shieldActive) badges.push('Shield (bloqueia 1º dano)');
+    if (overview.boosters.hasRangeUpgrade) badges.push('Range Upgrade (8m)');
+    if (overview.boosters.hasKrashBarrier) badges.push('KRASH Barrier');
+    if (overview.boosters.hasInsulatedWiring) badges.push('Insulated Wiring');
+    if (overview.boosters.hasHardenedCircuitry) badges.push('Hardened Circuitry');
+    if (overview.boosters.hasBackupDrive) badges.push('Backup Drive');
+    if (overview.boosters.hasDnaLock) badges.push('DNA Lock');
+    return badges;
+  }, [overview.boosters]);
+
+  function handleDeckSelection(nextDeckId: string) {
+    const nextDeck = COMPENDIUM.cyberdecks.find((d) => d.id === nextDeckId) ?? null;
+    const validation = validateCyberdeckChange(netrunning, cyberware, nextDeck);
+    if (!validation.allowed) {
+      setDeckWarning(validation.reason ?? 'Capacidade de slots insuficiente.');
+      return;
+    }
+    setDeckWarning(null);
+    void onSetCyberdeck(nextDeck);
+  }
+
+  function handleJackInQuickhack() {
+    setJackedIn(true);
+    setPasswallsBreached(0);
+    onRollNetAction({
+      label: directConnection
+        ? 'Quickhack · Jack In (Conexão Direta vs WILL + 1d10)'
+        : 'Quickhack · Jack In (Neuroport vs WILL + 1d10)',
+      statValue: interfaceRank,
+    });
+  }
+
+  function handleJackOut() {
+    setJackedIn(false);
+    setPasswallsBreached(0);
+  }
+
+  function handleBreachTargetPasswall() {
+    if (targetPasswallPlan.passwallDv === null) return;
+    setPasswallsBreached((prev) => Math.min(targetPasswallPlan.passwallCount, prev + 1));
+    onRollNetAction({
+      label: `Quickhack · Breach Passwall (DV${targetPasswallPlan.passwallDv})`,
+      statValue: interfaceRank,
+      modifier: overview.boosters.breach,
+      dv: targetPasswallPlan.passwallDv,
+    });
+  }
 
   function handleRollQuickhack(qh: QuickhackDefinition) {
     onRollNetAction({
@@ -109,6 +195,10 @@ export function NetrunningSheetTab({
       dv: qh.dv,
     });
   }
+
+  const remainingPasswalls = targetPasswallPlan.autoBypassed
+    ? 0
+    : Math.max(0, targetPasswallPlan.passwallCount - passwallsBreached);
 
   return (
     <div className="compendium-stack">
@@ -149,6 +239,19 @@ export function NetrunningSheetTab({
           </strong>
         </div>
       </div>
+
+      {/* Active Boosters, Defenders & Hardware summary */}
+      {activeEffectBadges.length > 0 && (
+        <div className="hud-panel" style={{ padding: '0.65rem 0.9rem' }}>
+          <div className="compendium-tags">
+            {activeEffectBadges.map((badge) => (
+              <span key={badge} className="tag-highlight">
+                {badge}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Own Neuroport Defense Architecture + Eject Defense */}
       <div className="hud-grid">
@@ -204,7 +307,11 @@ export function NetrunningSheetTab({
                 checked={directConnection}
                 onChange={(e) => setDirectConnection(e.target.checked)}
               />
-              <span>Conexão Direta (+1 NET Action · ignora Passwalls)</span>
+              <span>
+                Conexão Direta (+
+                {Math.max(1, overview.directConnectionNetActions - overview.netActionsPerTurn)} NET
+                Action · ignora Passwalls)
+              </span>
             </label>
           </div>
 
@@ -223,20 +330,25 @@ export function NetrunningSheetTab({
                       ? overview.boosters.pathfinder
                       : act.booster === 'cloak'
                         ? overview.boosters.cloak
-                        : 0;
+                        : act.booster === 'speed'
+                          ? overview.boosters.speed
+                          : 0;
                 return (
                   <button
                     key={act.id}
                     type="button"
                     className="btn-secondary"
                     style={{ padding: '0.45rem 0.7rem', fontSize: '0.78rem' }}
-                    onClick={() =>
+                    onClick={() => {
+                      if (act.id === 'jack-in') {
+                        setJackedIn(true);
+                      }
                       onRollNetAction({
                         label: act.label,
                         statValue: interfaceRank,
                         modifier: boosterBonus,
-                      })
-                    }
+                      });
+                    }}
                   >
                     <Dices size={13} aria-hidden="true" />
                     {act.label}
@@ -244,26 +356,144 @@ export function NetrunningSheetTab({
                   </button>
                 );
               })}
+
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ padding: '0.45rem 0.7rem', fontSize: '0.78rem' }}
+                onClick={() => onRollNetDamage(1, 'Zap (Dano Cerebral 1d6)')}
+              >
+                <Flame size={13} aria-hidden="true" />
+                Zap (1d6 dano)
+              </button>
+
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ padding: '0.45rem 0.7rem', fontSize: '0.78rem' }}
+                disabled={!jackedIn}
+                onClick={handleJackOut}
+              >
+                <LogOut size={13} aria-hidden="true" />
+                Jack Out (Seguro)
+              </button>
             </div>
           )}
         </article>
       </div>
 
-      {/* Quickhacking Panel (2077) */}
+      {/* Quickhacking Panel (2077) with Guided 3-Step Flow */}
       <div className="hud-panel form-panel" style={{ marginBottom: 0 }}>
         <div className="hud-card-header">
           <h2 className="compendium-section-title">
             <Zap size={16} aria-hidden="true" /> Quickhacking (2077)
           </h2>
-          <label className="inline-check">
-            <input
-              type="checkbox"
-              checked={showLockedQuickhacks}
-              onChange={(e) => setShowLockedQuickhacks(e.target.checked)}
-            />
-            <span>Mostrar bloqueados</span>
-          </label>
+          <div className="header-actions">
+            {jackedIn && <span className="hud-badge">Conectado ao Alvo</span>}
+            <label className="inline-check">
+              <input
+                type="checkbox"
+                checked={showLockedQuickhacks}
+                onChange={(e) => setShowLockedQuickhacks(e.target.checked)}
+              />
+              <span>Mostrar bloqueados</span>
+            </label>
+          </div>
         </div>
+
+        {/* Guided Flow: Step 1 Jack In -> Step 2 Breach Passwalls -> Step 3 Fire Quickhack */}
+        {interfaceRank > 0 && (
+          <div className="quickhack-flow-grid">
+            <div className="quickhack-flow-step">
+              <div className="hud-card-header">
+                <span className="hud-badge">1. Jack In</span>
+                <span className="char-role-line">Interface + 1d10 vs WILL + 1d10</span>
+              </div>
+              <label className="form-field">
+                <span>Defesa do Neuroport Alvo</span>
+                <select
+                  className="toolbar-select"
+                  aria-label="Self-ICE do alvo"
+                  value={targetSelfIceCount}
+                  onChange={(e) => {
+                    setTargetSelfIceCount(Number(e.target.value));
+                    setPasswallsBreached(0);
+                  }}
+                >
+                  <option value={0}>Sem Self-ICE (Firewall Base DV6)</option>
+                  <option value={1}>1× Self-ICE (1 Passwall DV6)</option>
+                  <option value={2}>2× Self-ICE (2 Passwalls DV8)</option>
+                  <option value={3}>3× Self-ICE (3 Passwalls DV10)</option>
+                </select>
+              </label>
+              <div className="header-actions">
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={handleJackInQuickhack}
+                >
+                  <Dices size={14} aria-hidden="true" />
+                  1. Jack In no Alvo
+                </button>
+                {jackedIn && (
+                  <button type="button" className="btn-secondary" onClick={handleJackOut}>
+                    <LogOut size={13} aria-hidden="true" />
+                    Desconectar
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="quickhack-flow-step">
+              <div className="hud-card-header">
+                <span className="hud-badge">2. Breach Passwalls</span>
+                <span className="char-role-line">
+                  {remainingPasswalls === 0
+                    ? 'Acesso liberado'
+                    : `${remainingPasswalls} restante(s)`}
+                </span>
+              </div>
+              <p className="compendium-meta">{targetPasswallPlan.summary}</p>
+              <div className="header-actions">
+                {targetPasswallPlan.autoBypassed ? (
+                  <span className="hud-badge">
+                    {targetPasswallPlan.ignoredByDirectConnection
+                      ? 'Ignorado (Conexão Direta)'
+                      : 'Auto-Bypass (Rank 3+)'}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={handleBreachTargetPasswall}
+                  >
+                    <Dices size={14} aria-hidden="true" />
+                    2. Breach Passwall (DV{targetPasswallPlan.passwallDv}
+                    {overview.boosters.breach > 0 ? ` · +${overview.boosters.breach}` : ''})
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="quickhack-flow-step">
+              <div className="hud-card-header">
+                <span className="hud-badge">3. Disparar Quickhack</span>
+                <span className="char-role-line">Interface + 1d10 vs DV</span>
+              </div>
+              <p className="compendium-meta">
+                Escolha abaixo 1 dos 11 Quickhacks oficiais liberados para seu Rank de Interface (
+                {interfaceRank >= 4
+                  ? 'Simple a Advanced'
+                  : interfaceRank === 3
+                    ? 'Simple a Difficult'
+                    : interfaceRank === 2
+                      ? 'Simple e Standard'
+                      : 'Simple'}
+                ).
+              </p>
+            </div>
+          </div>
+        )}
 
         {visibleQuickhacks.length === 0 ? (
           <p className="compendium-meta">
@@ -274,6 +504,7 @@ export function NetrunningSheetTab({
           <div className="hud-grid">
             {visibleQuickhacks.map((qh) => {
               const locked = interfaceRank < qh.requiredInterfaceRank;
+              const duration = getQuickhackDuration(qh.id);
               return (
                 <article key={qh.id} className="hud-card">
                   <div className="hud-card-header">
@@ -282,6 +513,7 @@ export function NetrunningSheetTab({
                       {qh.tier} · DV{qh.dv}
                     </span>
                   </div>
+                  <p className="char-role-line">Duração: {duration}</p>
                   <p className="hud-card-body">{qh.effect}</p>
                   <div className="form-actions">
                     <button
@@ -301,6 +533,15 @@ export function NetrunningSheetTab({
                         </>
                       )}
                     </button>
+                    {!locked && qh.id === 'qh-synapse-burnout' && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => onRollNetDamage(3, 'Synapse Burnout (3d6 dano direto)')}
+                      >
+                        <Flame size={13} aria-hidden="true" /> 3d6 Dano
+                      </button>
+                    )}
                   </div>
                 </article>
               );
@@ -316,9 +557,17 @@ export function NetrunningSheetTab({
             <Cpu size={16} aria-hidden="true" /> Cyberdeck, Programas &amp; Hardware
           </h2>
           <span className="hud-badge">
-            {currentDeck ? `${currentDeck.name} (${overview.slots.availableDeckSlots} livres)` : 'Sem Deck'}
+            {currentDeck
+              ? `${currentDeck.name} (${overview.slots.availableDeckSlots} livres)`
+              : 'Sem Deck'}
           </span>
         </div>
+
+        {deckWarning && (
+          <div className="hud-banner is-error" role="alert">
+            <span>{deckWarning}</span>
+          </div>
+        )}
 
         <div className="inline-form-row">
           <select
@@ -326,10 +575,7 @@ export function NetrunningSheetTab({
             style={{ flex: 1 }}
             aria-label="Selecionar modelo de Cyberdeck"
             value={currentDeck?.itemId ?? ''}
-            onChange={(e) => {
-              const nextDeck = COMPENDIUM.cyberdecks.find((d) => d.id === e.target.value) ?? null;
-              void onSetCyberdeck(nextDeck);
-            }}
+            onChange={(e) => handleDeckSelection(e.target.value)}
           >
             <option value="">Nenhum Cyberdeck equipado</option>
             {COMPENDIUM.cyberdecks.map((deck) => (
@@ -361,8 +607,13 @@ export function NetrunningSheetTab({
                 <button
                   type="button"
                   className="btn-primary"
-                  disabled={!canAddProgram}
-                  onClick={() => selectedProgram && void onAddProgram(selectedProgram)}
+                  disabled={!programValidation.allowed}
+                  title={programValidation.reason}
+                  onClick={() => {
+                    if (!selectedProgram || !programValidation.allowed) return;
+                    setDeckWarning(null);
+                    void onAddProgram(selectedProgram);
+                  }}
                 >
                   <Plus size={14} aria-hidden="true" />
                   Programa
@@ -386,8 +637,13 @@ export function NetrunningSheetTab({
                 <button
                   type="button"
                   className="btn-secondary"
-                  disabled={!canAddHardware}
-                  onClick={() => selectedHardware && void onAddHardware(selectedHardware)}
+                  disabled={!hardwareValidation.allowed}
+                  title={hardwareValidation.reason}
+                  onClick={() => {
+                    if (!selectedHardware || !hardwareValidation.allowed) return;
+                    setDeckWarning(null);
+                    void onAddHardware(selectedHardware);
+                  }}
                 >
                   <Layers size={14} aria-hidden="true" />
                   Hardware
@@ -395,89 +651,153 @@ export function NetrunningSheetTab({
               </div>
             </div>
 
+            {(!programValidation.allowed || !hardwareValidation.allowed) && (
+              <p className="compendium-meta">
+                {!programValidation.allowed
+                  ? programValidation.reason
+                  : hardwareValidation.reason}
+              </p>
+            )}
+
             {/* Loaded Programs */}
             {loadedPrograms.length > 0 && (
               <div className="skill-editor-grid">
-                {loadedPrograms.map((prog) => (
-                  <div key={prog.id} className="skill-row-card sheet-skill-card">
-                    <div className="skill-row-info">
-                      <strong>{prog.name}</strong>
-                      <span className="char-role-line">
-                        {prog.tier ?? 'Programa'}
-                        {prog.rezMax !== null && prog.rezMax > 0
-                          ? ` · REZ ${prog.rezCurrent ?? prog.rezMax}/${prog.rezMax}`
-                          : ''}
-                      </span>
-                    </div>
+                {loadedPrograms.map((prog) => {
+                  const def = PROGRAM_MAP.get(prog.itemId);
+                  const derezzed = isProgramDerezzed(prog);
+                  const isAttacker = prog.tier === 'Attacker';
+                  const atkBonus = def?.atk ?? 0;
 
-                    <div className="sheet-skill-actions">
-                      <button
-                        type="button"
-                        className={prog.active ? 'ip-upgrade-btn' : 'btn-secondary'}
-                        style={{ padding: '0.28rem 0.5rem', fontSize: '0.72rem' }}
-                        onClick={() => void onToggleProgramActive(prog.id)}
-                      >
-                        {prog.active ? 'Ativo' : 'Inativo'}
-                      </button>
+                  return (
+                    <div key={prog.id} className="skill-row-card sheet-skill-card">
+                      <div className="skill-row-info">
+                        <strong>
+                          {prog.name}
+                          {derezzed ? ' (Derezzed)' : ''}
+                        </strong>
+                        <span className="char-role-line">
+                          {prog.tier ?? 'Programa'}
+                          {def?.atk ? ` · ATK +${def.atk}` : ''}
+                          {def?.per !== undefined ? ` · PER ${def.per} SPD ${def.spd} ATK ${def.atk} DEF ${def.def}` : ''}
+                          {prog.rezMax !== null && prog.rezMax > 0
+                            ? ` · REZ ${prog.rezCurrent ?? prog.rezMax}/${prog.rezMax}`
+                            : ''}
+                        </span>
+                        {def?.effect && <span className="compendium-meta">{def.effect}</span>}
+                      </div>
 
-                      {prog.rezMax !== null && prog.rezMax > 0 && (
-                        <div className="mini-step" title="REZ atual">
+                      <div className="sheet-skill-actions">
+                        {isAttacker && interfaceRank > 0 && (
                           <button
                             type="button"
-                            aria-label={`Reduzir REZ de ${prog.name}`}
+                            className="ip-upgrade-btn"
+                            aria-label={`Atacar com programa ${prog.name}`}
                             onClick={() =>
-                              void onAdjustProgramRez(
-                                prog.id,
-                                Math.max(0, (prog.rezCurrent ?? prog.rezMax!) - 1),
-                              )
+                              onRollNetAction({
+                                label: `Programa Attacker: ${prog.name}`,
+                                statValue: interfaceRank,
+                                modifier: atkBonus,
+                              })
                             }
                           >
-                            −
+                            <Dices size={12} aria-hidden="true" />
+                            Atacar{atkBonus > 0 ? ` (+${atkBonus})` : ''}
                           </button>
-                          <span>{prog.rezCurrent ?? prog.rezMax}</span>
-                          <button
-                            type="button"
-                            aria-label={`Restaurar REZ de ${prog.name}`}
-                            onClick={() => void onAdjustProgramRez(prog.id, prog.rezMax!)}
-                          >
-                            <RotateCcw size={11} aria-hidden="true" />
-                          </button>
-                        </div>
-                      )}
+                        )}
 
-                      <button
-                        type="button"
-                        className="icon-btn danger"
-                        aria-label={`Remover ${prog.name}`}
-                        onClick={() => void onRemoveNetrunningEntry(prog.id, prog.name)}
-                      >
-                        <Trash2 size={14} aria-hidden="true" />
-                      </button>
+                        <button
+                          type="button"
+                          className={prog.active && !derezzed ? 'ip-upgrade-btn' : 'btn-secondary'}
+                          style={{ padding: '0.28rem 0.5rem', fontSize: '0.72rem' }}
+                          onClick={() => void onToggleProgramActive(prog.id)}
+                        >
+                          {derezzed ? 'Derezzed' : prog.active ? 'Ativo' : 'Inativo'}
+                        </button>
+
+                        {prog.rezMax !== null && prog.rezMax > 0 && (
+                          <div className="mini-step" title="REZ atual">
+                            <button
+                              type="button"
+                              aria-label={`Reduzir REZ de ${prog.name}`}
+                              onClick={() =>
+                                void onAdjustProgramRez(
+                                  prog.id,
+                                  Math.max(0, (prog.rezCurrent ?? prog.rezMax!) - 1),
+                                )
+                              }
+                            >
+                              −
+                            </button>
+                            <span>{prog.rezCurrent ?? prog.rezMax}</span>
+                            <button
+                              type="button"
+                              aria-label={`Aumentar REZ de ${prog.name}`}
+                              onClick={() =>
+                                void onAdjustProgramRez(
+                                  prog.id,
+                                  Math.min(prog.rezMax!, (prog.rezCurrent ?? prog.rezMax!) + 1),
+                                )
+                              }
+                            >
+                              +
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Restaurar REZ de ${prog.name}`}
+                              onClick={() => void onAdjustProgramRez(prog.id, prog.rezMax!)}
+                            >
+                              <RotateCcw size={11} aria-hidden="true" />
+                            </button>
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          className="icon-btn danger"
+                          aria-label={`Remover ${prog.name}`}
+                          onClick={() => {
+                            setDeckWarning(null);
+                            void onRemoveNetrunningEntry(prog.id, prog.name);
+                          }}
+                        >
+                          <Trash2 size={14} aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
             {/* Loaded Hardware */}
             {loadedHardware.length > 0 && (
               <div className="skill-editor-grid">
-                {loadedHardware.map((hw) => (
-                  <div key={hw.id} className="skill-row-card">
-                    <div className="skill-row-info">
-                      <strong>{hw.name}</strong>
-                      <span className="char-role-line">Hardware de Cyberdeck</span>
+                {loadedHardware.map((hw) => {
+                  const def = HARDWARE_MAP.get(hw.itemId);
+                  return (
+                    <div key={hw.id} className="skill-row-card">
+                      <div className="skill-row-info">
+                        <strong>{hw.name}</strong>
+                        <span className="char-role-line">
+                          Hardware de Cyberdeck
+                          {def ? ` · ${def.slotsRequired} slot${def.slotsRequired > 1 ? 's' : ''}` : ''}
+                        </span>
+                        {def?.effect && <span className="compendium-meta">{def.effect}</span>}
+                      </div>
+                      <button
+                        type="button"
+                        className="icon-btn danger"
+                        aria-label={`Remover ${hw.name}`}
+                        onClick={() => {
+                          setDeckWarning(null);
+                          void onRemoveNetrunningEntry(hw.id, hw.name);
+                        }}
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      className="icon-btn danger"
-                      aria-label={`Remover ${hw.name}`}
-                      onClick={() => void onRemoveNetrunningEntry(hw.id, hw.name)}
-                    >
-                      <Trash2 size={14} aria-hidden="true" />
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </>

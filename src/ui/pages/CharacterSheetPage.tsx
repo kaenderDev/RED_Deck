@@ -60,6 +60,9 @@ import {
   rollInterlockCheck,
   STAT_DEFINITIONS,
   STAT_KEYS,
+  validateAddHardware,
+  validateAddProgram,
+  validateCyberdeckChange,
   type DiceHistoryEntry,
   type StatKey,
 } from '@rules/index';
@@ -470,6 +473,11 @@ export function CharacterSheetPage() {
 
   async function handleSetCyberdeck(deck: CyberdeckDefinition | null) {
     if (!character) return;
+    const validation = validateCyberdeckChange(character.netrunning, character.cyberware, deck);
+    if (!validation.allowed) {
+      setFeedback({ kind: 'error', text: validation.reason ?? 'Capacidade insuficiente no Cyberdeck.' });
+      return;
+    }
     const withoutDeck = character.netrunning.filter((e) => e.entryType !== 'cyberdeck');
     const nextNetrunning = deck
       ? [
@@ -494,6 +502,11 @@ export function CharacterSheetPage() {
 
   async function handleAddProgram(prog: ProgramDefinition) {
     if (!character) return;
+    const validation = validateAddProgram(character.netrunning, character.cyberware, prog);
+    if (!validation.allowed) {
+      setFeedback({ kind: 'error', text: validation.reason ?? 'Sem slots disponíveis no Cyberdeck.' });
+      return;
+    }
     const nextNetrunning = [
       ...character.netrunning,
       {
@@ -512,6 +525,11 @@ export function CharacterSheetPage() {
 
   async function handleAddHardware(hw: CyberdeckHardwareDefinition) {
     if (!character) return;
+    const validation = validateAddHardware(character.netrunning, character.cyberware, hw);
+    if (!validation.allowed) {
+      setFeedback({ kind: 'error', text: validation.reason ?? 'Sem slots disponíveis para este hardware.' });
+      return;
+    }
     const nextNetrunning = [
       ...character.netrunning,
       {
@@ -1249,6 +1267,7 @@ export function CharacterSheetPage() {
               dv: params.dv,
             })
           }
+          onRollNetDamage={(diceCount, label) => handleRollCustomDamage(diceCount, false, label)}
         />
       )}
 

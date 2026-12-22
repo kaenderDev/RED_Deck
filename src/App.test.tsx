@@ -150,11 +150,41 @@ describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
       expect(screen.getByText(/2\/3 \(DV8\)/i)).toBeInTheDocument();
     });
 
-    // Open Netrunning & Quickhacks tab, verify 50m range & Neuroport architecture, execute Synapse Burnout
+    // Open Netrunning & Quickhacks tab, verify 50m range & Neuroport architecture, equip Cyberdeck + Worm, execute guided Quickhack flow
     fireEvent.click(screen.getByRole('tab', { name: /Rede & Quickhacks/i }));
     expect(screen.getByText('50m')).toBeInTheDocument();
     expect(screen.getByText(/Control Node — Holophone/i)).toBeInTheDocument();
 
+    // Equip Standard Cyberdeck (7 slots) and install Worm (+2 Breach) + Hellhound (Black ICE -> added to Neuroport Architecture!)
+    fireEvent.change(screen.getByLabelText(/Selecionar modelo de Cyberdeck/i), {
+      target: { value: 'deck-standard' },
+    });
+    await waitFor(() => {
+      expect(screen.getByText(/Cyberdeck equipado/i)).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText(/Escolher programa para instalar/i), {
+      target: { value: 'prog-worm' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Programa$/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Breach +2')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText(/Escolher programa para instalar/i), {
+      target: { value: 'ice-hellhound' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Programa$/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Black ICE: Hellhound \(via Cyberdeck\)/i)).toBeInTheDocument();
+    });
+
+    // Execute guided Quickhacking flow: Step 1 Jack In -> Step 2 Breach (2x Self-ICE DV8 with +2 Worm) -> Step 3 Synapse Burnout
+    fireEvent.change(screen.getByLabelText(/Self-ICE do alvo/i), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: /1\. Jack In no Alvo/i }));
+    expect(screen.getByText(/Conectado ao Alvo/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /2\. Breach Passwall \(DV8 · \+2\)/i }));
     fireEvent.click(screen.getByRole('button', { name: /Executar Quickhack Synapse Burnout/i }));
     expect(screen.getByRole('complementary', { name: /Rolador de Dados/i })).toBeInTheDocument();
   });

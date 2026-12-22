@@ -1,4 +1,9 @@
-import { COMPENDIUM } from '@data/index';
+import {
+  COMPENDIUM,
+  type CyberdeckDefinition,
+  type CyberdeckHardwareDefinition,
+  type ProgramDefinition,
+} from '@data/index';
 import type { CharacterCyberwareRecord, CharacterNetrunningRecord } from '@db/types';
 import { getNeuroportDefenseSummary } from './cyberware';
 import { getNetrunnerMetrics } from './roleAbilities';
@@ -26,7 +31,28 @@ export interface NetrunningBoosterBonuses {
   pathfinder: number;
   cloak: number;
   speed: number;
+  armorReduction: number;
+  flakActive: boolean;
+  shieldActive: boolean;
   hasRangeUpgrade: boolean;
+  hasKrashBarrier: boolean;
+  hasInsulatedWiring: boolean;
+  hasHardenedCircuitry: boolean;
+  hasBackupDrive: boolean;
+  hasDnaLock: boolean;
+}
+
+export interface NetrunningValidationResult {
+  allowed: boolean;
+  reason?: string;
+}
+
+export interface TargetPasswallPlan {
+  passwallCount: number;
+  passwallDv: number | null;
+  autoBypassed: boolean;
+  ignoredByDirectConnection: boolean;
+  summary: string;
 }
 
 export interface NetrunningOverview {
@@ -44,6 +70,33 @@ export interface NetrunningOverview {
 const DECK_MAP = new Map(COMPENDIUM.cyberdecks.map((d) => [d.id, d]));
 const HARDWARE_MAP = new Map(COMPENDIUM.cyberdeckHardware.map((h) => [h.id, h]));
 
+const QUICKHACK_DURATIONS: Record<string, string> = {
+  'qh-impair-movement': '60s (20 rodadas)',
+  'qh-sonic-shock': '60s (20 rodadas)',
+  'qh-overheat': 'Até apagar (1 Ação)',
+  'qh-short-circuit': '60s (20 rodadas)',
+  'qh-cyberware-malfunction': '60s (20 rodadas)',
+  'qh-lure': 'Próximo turno',
+  'qh-slow': '60s (20 rodadas)',
+  'qh-synapse-burnout': 'Instantâneo (3d6 dano direto)',
+  'qh-puppet': 'Próximo turno',
+  'qh-shard-ejection': 'Instantâneo',
+  'qh-system-reset': '60s (20 rodadas) ou até sofrer dano',
+};
+
+export function getQuickhackDuration(quickhackId: string): string {
+  return QUICKHACK_DURATIONS[quickhackId] ?? 'Ver descrição';
+}
+
+export function isProgramDerezzed(entry: CharacterNetrunningRecord): boolean {
+  return (
+    entry.entryType === 'program' &&
+    entry.rezMax !== null &&
+    entry.rezMax > 0 &&
+    (entry.rezCurrent ?? entry.rezMax) <= 0
+  );
+}
+
 export function calculateActiveBoosters(
   entries: CharacterNetrunningRecord[],
 ): NetrunningBoosterBonuses {
@@ -51,20 +104,56 @@ export function calculateActiveBoosters(
   let pathfinder = 0;
   let cloak = 0;
   let speed = 0;
+  let armorReduction = 0;
+  let flakActive = false;
+  let shieldActive = false;
   let hasRangeUpgrade = false;
+  let hasKrashBarrier = false;
+  let hasInsulatedWiring = false;
+  let hasHardenedCircuitry = false;
+  let hasBackupDrive = false;
+  let hasDnaLock = false;
 
   for (const entry of entries) {
-    if (entry.entryType === 'hardware' && entry.itemId === 'hw-range-upgrade') {
-      hasRangeUpgrade = true;
+    if (entry.entryType === 'hardware') {
+      if (entry.itemId === 'hw-range-upgrade') hasRangeUpgrade = true;
+      if (entry.itemId === 'hw-krash-barrier') hasKrashBarrier = true;
+      if (entry.itemId === 'hw-insulated-wiring') hasInsulatedWiring = true;
+      if (entry.itemId === 'hw-hardened-circuitry') hasHardenedCircuitry = true;
+      if (entry.itemId === 'hw-backup-drive') hasBackupDrive = true;
+      if (entry.itemId === 'hw-dna-lock') hasDnaLock = true;
+      continue;
     }
-    if (entry.entryType !== 'program' || !entry.active) continue;
+
+    if (entry.entryType !== 'program' || !entry.active || isProgramDerezzed(entry)) {
+      continue;
+    }
+
     if (entry.itemId === 'prog-worm') breach += 2;
     if (entry.itemId === 'prog-see-ya') pathfinder += 2;
     if (entry.itemId === 'prog-eraser') cloak += 2;
     if (entry.itemId === 'prog-speedygonzalez') speed += 2;
+    // Core p. 202: Only 1 Armor program can be active at a time (-4 brain damage)
+    if (entry.itemId === 'prog-armor') armorReduction = 4;
+    if (entry.itemId === 'prog-flak') flakActive = true;
+    if (entry.itemId === 'prog-shield') shieldActive = true;
   }
 
-  return { breach, pathfinder, cloak, speed, hasRangeUpgrade };
+  return {
+    breach,
+    pathfinder,
+    cloak,
+    speed,
+    armorReduction,
+    flakActive,
+    shieldActive,
+    hasRangeUpgrade,
+    hasKrashBarrier,
+    hasInsulatedWiring,
+    hasHardenedCircuitry,
+    hasBackupDrive,
+    hasDnaLock,
+  };
 }
 
 export function calculateCyberdeckSlots(
@@ -104,9 +193,118 @@ export function calculateCyberdeckSlots(
   };
 }
 
+export function validateCyberdeckChange(
+  entries: CharacterNetrunningRecord[],
+  cyberware: CharacterCyberwareRecord[],
+  nextDeck: CyberdeckDefinition | null,
+): NetrunningValidationResult {
+  if (!nextDeck) {
+    return { allowed: true };
+  }
+  const slots = calculateCyberdeckSlots(entries, cyberware);
+  if (slots.totalUsedOnDeck > nextDeck.totalSlots) {
+    return {
+      allowed: false,
+      reason: `Capacidade insuficiente em ${nextDeck.name} (${nextDeck.totalSlots} slots): você tem ${slots.totalUsedOnDeck} slot(s) ocupados no deck. Remova programas ou hardware antes de trocar.`,
+    };
+  }
+  return { allowed: true };
+}
+
+export function validateAddProgram(
+  entries: CharacterNetrunningRecord[],
+  cyberware: CharacterCyberwareRecord[],
+  program: ProgramDefinition,
+): NetrunningValidationResult {
+  const slots = calculateCyberdeckSlots(entries, cyberware);
+  if (slots.deckBaseSlots <= 0) {
+    return {
+      allowed: false,
+      reason: 'Equipe um Cyberdeck antes de instalar programas.',
+    };
+  }
+  if (slots.availableDeckSlots < 1) {
+    return {
+      allowed: false,
+      reason: `Sem slots livres no Cyberdeck para instalar ${program.name} (${slots.totalUsedOnDeck}/${slots.deckBaseSlots} usados).`,
+    };
+  }
+  return { allowed: true };
+}
+
+export function validateAddHardware(
+  entries: CharacterNetrunningRecord[],
+  cyberware: CharacterCyberwareRecord[],
+  hardware: CyberdeckHardwareDefinition,
+): NetrunningValidationResult {
+  const slots = calculateCyberdeckSlots(entries, cyberware);
+  if (slots.deckBaseSlots <= 0) {
+    return {
+      allowed: false,
+      reason: 'Equipe um Cyberdeck antes de instalar hardware.',
+    };
+  }
+  if (slots.availableHardwareSlots < hardware.slotsRequired) {
+    return {
+      allowed: false,
+      reason: `Slots insuficientes para ${hardware.name} (requer ${hardware.slotsRequired}, disponível ${slots.availableHardwareSlots}).`,
+    };
+  }
+  return { allowed: true };
+}
+
+/**
+ * CEMK Rule Book pp. 26–27 — Target Neuroport Passwall resolution for Quickhacking.
+ */
+export function getTargetQuickhackPasswalls(params: {
+  targetSelfIceCount: number;
+  interfaceRank: number;
+  directConnection: boolean;
+}): TargetPasswallPlan {
+  const safeSelfIce = Math.max(0, Math.min(3, Math.floor(params.targetSelfIceCount)));
+
+  if (params.directConnection) {
+    return {
+      passwallCount: 0,
+      passwallDv: null,
+      autoBypassed: true,
+      ignoredByDirectConnection: true,
+      summary: 'Conexão Direta ativa — ignora todos os Passwalls do Neuroport.',
+    };
+  }
+
+  if (safeSelfIce === 0) {
+    if (params.interfaceRank >= 3) {
+      return {
+        passwallCount: 0,
+        passwallDv: 6,
+        autoBypassed: true,
+        ignoredByDirectConnection: false,
+        summary: 'Firewall base (DV6) contornado automaticamente (Interface Rank 3+).',
+      };
+    }
+    return {
+      passwallCount: 1,
+      passwallDv: 6,
+      autoBypassed: false,
+      ignoredByDirectConnection: false,
+      summary: '1 Passwall de Firewall Base (DV6) — requer Breach.',
+    };
+  }
+
+  const dv = safeSelfIce === 1 ? 6 : safeSelfIce === 2 ? 8 : 10;
+  return {
+    passwallCount: safeSelfIce,
+    passwallDv: dv,
+    autoBypassed: false,
+    ignoredByDirectConnection: false,
+    summary: `${safeSelfIce}× Passwall de Self-ICE (DV${dv}) — requer Breach em cada andar.`,
+  };
+}
+
 /**
  * CEMK Rule Book pp. 26–27 — Neuroport NET Architecture:
- * - Floor(s) for each Self-ICE Passwall (1x DV6, 2x DV8, 3x DV10)
+ * - Floor(s) for Base Firewall (DV6, auto-bypass Interface 3+) when no Self-ICE, or each Self-ICE Passwall (1x DV6, 2x DV8, 3x DV10)
  * - Floor(s) for any Black ICE loaded on a connected Cyberdeck
  * - Final Floor: Control Node (Holophone, DV10)
  */
@@ -126,14 +324,24 @@ export function buildNeuroportArchitecture(
     (e) => e.entryType === 'program' && e.tier === 'Black ICE',
   );
 
-  for (let i = 0; i < neuroport.selfIceCount; i += 1) {
+  if (neuroport.selfIceCount === 0) {
     floors.push({
       floor: floorNum,
       kind: 'passwall',
-      label: `Passwall (Self-ICE #${i + 1})`,
-      dv: neuroport.passwallDv ?? 6,
+      label: 'Passwall (Firewall Base · auto-bypass Interface 3+)',
+      dv: 6,
     });
     floorNum += 1;
+  } else {
+    for (let i = 0; i < neuroport.selfIceCount; i += 1) {
+      floors.push({
+        floor: floorNum,
+        kind: 'passwall',
+        label: `Passwall (Self-ICE #${i + 1})`,
+        dv: neuroport.passwallDv ?? 6,
+      });
+      floorNum += 1;
+    }
   }
 
   for (const ice of blackIceEntries) {
