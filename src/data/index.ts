@@ -34,6 +34,7 @@ import type { RoleName } from '@db/types';
 import type { QuickhackTier } from './types';
 
 export * from './types';
+export * from './lifepath';
 export {
   AUTOFIRE_RANGE_DVS,
   CORE_ARMORS,

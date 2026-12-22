@@ -1020,6 +1020,73 @@ button {
   gap: 1rem;
 }
 
+/* Lifepath Editor */
+.lifepath-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.75rem;
+}
+
+.lifepath-field-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.75rem;
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.lifepath-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.lifepath-field-head label {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+}
+
+.lifepath-select,
+.lifepath-input,
+.lifepath-textarea {
+  width: 100%;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 0.48rem 0.65rem;
+  font-family: var(--font-sans);
+  font-size: 0.86rem;
+}
+
+.lifepath-select:focus,
+.lifepath-input:focus,
+.lifepath-textarea:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+}
+
+.lifepath-textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.contact-card {
+  gap: 0.65rem;
+}
+
+.contact-inline-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 768px) {
   .app-sidebar {

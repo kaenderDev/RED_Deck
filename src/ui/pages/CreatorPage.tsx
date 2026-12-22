@@ -13,7 +13,17 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { COMPENDIUM, getRoleByName, type SkillCategory } from '@data/index';
+import {
+  COMPENDIUM,
+  createEmptyLifepathState,
+  GENERAL_LIFEPATH_FIELDS,
+  getRoleByName,
+  ROLE_LIFEPATH_FIELDS,
+  serializeLifepathToRecords,
+  type LifepathState,
+  type SkillCategory,
+} from '@data/index';
+import { LifepathEditor } from '@ui/components/LifepathEditor';
 import { ALL_ROLE_NAMES, type RoleName } from '@db/index';
 import {
   COMPLETE_PACKAGE_FASHION_BUDGET,
@@ -42,7 +52,7 @@ import {
 } from '@rules/index';
 import { useDatabase } from '@ui/context/DatabaseContext';
 
-type WizardStep = 0 | 1 | 2 | 3 | 4;
+type WizardStep = 0 | 1 | 2 | 3 | 4 | 5;
 type GearPickerTab = 'weapons' | 'armors' | 'cyberware' | 'gear' | 'fashion';
 
 interface FashionPreset {
@@ -67,7 +77,8 @@ const WIZARD_STEPS: Array<{ id: WizardStep; label: string }> = [
   { id: 1, label: '2. Atributos' },
   { id: 2, label: '3. Perícias' },
   { id: 3, label: '4. Equipamento' },
-  { id: 4, label: '5. Revisão' },
+  { id: 4, label: '5. Lifepath' },
+  { id: 5, label: '6. Revisão' },
 ];
 
 const METHOD_CARDS: Array<{
@@ -136,6 +147,7 @@ export function CreatorPage() {
   const [cyberwareIds, setCyberwareIds] = useState<string[]>(initialLoadout.cyberwareIds);
   const [gearIds, setGearIds] = useState<string[]>(initialLoadout.gearIds);
   const [fashionIds, setFashionIds] = useState<string[]>(['fash-urban-flash']);
+  const [lifepath, setLifepath] = useState<LifepathState>(() => createEmptyLifepathState('Solo'));
 
   // Filters inside Steps 3 & 4
   const [skillQuery, setSkillQuery] = useState('');
@@ -241,6 +253,13 @@ export function CreatorPage() {
   function applyRoleDefaults(nextRole: RoleName, nextMethod: CreationMethod) {
     const pkg = cloneRoleLoadout(nextRole);
     setRole(nextRole);
+    setLifepath((prev) => {
+      const nextRoleFields: Record<string, string> = {};
+      for (const f of ROLE_LIFEPATH_FIELDS[nextRole]) {
+        nextRoleFields[f.key] = prev.roleFields[f.key] ?? '';
+      }
+      return { ...prev, roleFields: nextRoleFields };
+    });
     setStats(nextMethod === 'edgerunner' ? rollEdgerunnerStatsForRole(nextRole) : pkg.stats);
     setSkills(nextMethod === 'complete_package' ? getBaselineSkills() : pkg.skills);
     if (nextMethod === 'complete_package') {
@@ -285,6 +304,7 @@ export function CreatorPage() {
     setCyberwareIds(pkg.cyberwareIds);
     setGearIds(pkg.gearIds);
     setIncludeFreeNeuroport(true);
+    setLifepath(createEmptyLifepathState(tpl.role));
   }
 
   function adjustStat(key: StatKey, delta: number) {
@@ -491,6 +511,7 @@ export function CreatorPage() {
         currentHp: derived.maxHp,
         currentHumanity: derived.humanity.currentHumanity,
         skills: skillRecords,
+        lifepath: serializeLifepathToRecords(lifepath),
         cyberware: cyberwareRecords,
         items: itemRecords,
       });
@@ -1079,8 +1100,13 @@ export function CreatorPage() {
         </div>
       )}
 
-      {/* STEP 5: Final Review */}
+      {/* STEP 5: Lifepath */}
       {step === 4 && (
+        <LifepathEditor role={role} value={lifepath} onChange={setLifepath} />
+      )}
+
+      {/* STEP 6: Final Review */}
+      {step === 5 && (
         <div className="compendium-stack">
           {saveError && (
             <div className="hud-banner is-error" role="alert">
@@ -1175,6 +1201,33 @@ export function CreatorPage() {
                 ))}
               </p>
             </article>
+
+            <article className="hud-card">
+              <div className="hud-card-header">
+                <h3 className="hud-card-title">Lifepath &amp; Contatos</h3>
+                <span className="hud-badge">{lifepath.contacts.length} contatos</span>
+              </div>
+              <p className="compendium-tags">
+                {GENERAL_LIFEPATH_FIELDS.filter((f) => lifepath.general[f.key]).map((f) => (
+                  <span key={f.key}>
+                    {f.label}: {lifepath.general[f.key]}
+                  </span>
+                ))}
+                {ROLE_LIFEPATH_FIELDS[role]
+                  .filter((f) => lifepath.roleFields[f.key])
+                  .map((f) => (
+                    <span key={f.key} className="tag-highlight">
+                      {f.label}: {lifepath.roleFields[f.key]}
+                    </span>
+                  ))}
+              </p>
+              {Object.values(lifepath.general).every((v) => !v) &&
+                Object.values(lifepath.roleFields).every((v) => !v) && (
+                  <p className="compendium-meta">
+                    Lifepath em branco — você pode preenchê-lo no Passo 5 ou depois na ficha.
+                  </p>
+                )}
+            </article>
           </div>
         </div>
       )}
@@ -1191,11 +1244,11 @@ export function CreatorPage() {
           Voltar
         </button>
 
-        {step < 4 ? (
+        {step < 5 ? (
           <button
             type="button"
             className="btn-primary"
-            onClick={() => setStep((s) => Math.min(4, s + 1) as WizardStep)}
+            onClick={() => setStep((s) => Math.min(5, s + 1) as WizardStep)}
           >
             Próximo
             <ChevronRight size={16} aria-hidden="true" />
