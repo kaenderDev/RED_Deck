@@ -517,7 +517,7 @@ export function CreatorPage() {
       });
 
       notifyMutation();
-      navigate('/');
+      navigate(`/character/${created.id}`);
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Não foi possível salvar o personagem.');
       setSaving(false);

@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'rea
 import {
   Copy,
   Download,
+  ExternalLink,
   FolderPlus,
   Plus,
   Search,
@@ -9,6 +10,7 @@ import {
   Upload,
   Users,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { ALL_ROLE_NAMES, type RoleName } from '@db/index';
 import { calculateWoundState, SETTING_INFO } from '@rules/index';
 import { useDatabase } from '@ui/context/DatabaseContext';
@@ -409,7 +411,11 @@ export function CharactersPage() {
               <article key={char.id} className="hud-card character-card">
                 <div className="hud-card-header">
                   <div>
-                    <h3 className="hud-card-title">{char.handle}</h3>
+                    <h3 className="hud-card-title">
+                      <Link to={`/character/${char.id}`} className="char-title-link">
+                        {char.handle}
+                      </Link>
+                    </h3>
                     <p className="char-role-line">
                       {char.primaryRole} · Rank {char.primaryRoleRank}
                       {char.campaignId && campaignNameMap.has(char.campaignId)
@@ -461,6 +467,14 @@ export function CharactersPage() {
                   </select>
 
                   <div className="char-card-actions">
+                    <Link
+                      to={`/character/${char.id}`}
+                      className="icon-btn"
+                      title="Abrir ficha"
+                      aria-label={`Abrir ficha de ${char.handle}`}
+                    >
+                      <ExternalLink size={15} aria-hidden="true" />
+                    </Link>
                     <button
                       type="button"
                       className="icon-btn"

@@ -1,0 +1,912 @@
+import { useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  Award,
+  Backpack,
+  BookUser,
+  Check,
+  Plus,
+  RotateCcw,
+  Search,
+  Shield,
+  Sliders,
+  Sparkles,
+  TrendingUp,
+} from 'lucide-react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  COMPENDIUM,
+  getRoleByName,
+  hydrateLifepathFromRecords,
+  serializeLifepathToRecords,
+  type LifepathState,
+  type SkillCategory,
+} from '@data/index';
+import { ALL_ROLE_NAMES, type CharacterRecord, type RoleName } from '@db/index';
+import {
+  canMulticlassRole,
+  computeCharacterDerived,
+  getReputationTier,
+  getRoleUpgradeIpCost,
+  getSkillUpgradeIpCost,
+  MAX_ROLE_RANK,
+  STAT_DEFINITIONS,
+  STAT_KEYS,
+  type StatKey,
+} from '@rules/index';
+import { LifepathEditor } from '@ui/components/LifepathEditor';
+import { useDatabase } from '@ui/context/DatabaseContext';
+
+type SheetTab = 'overview' | 'progression' | 'equipment' | 'lifepath';
+
+const SHEET_TABS: Array<{ id: SheetTab; label: string }> = [
+  { id: 'overview', label: 'STATs & Perícias' },
+  { id: 'progression', label: 'Evolução & Reputação' },
+  { id: 'equipment', label: 'Equipamento & Cromos' },
+  { id: 'lifepath', label: 'Lifepath' },
+];
+
+export function CharacterSheetPage() {
+  const { id } = useParams<{ id: string }>();
+  const { store, ready, revision, notifyMutation } = useDatabase();
+
+  const [activeTab, setActiveTab] = useState<SheetTab>('overview');
+  const [skillQuery, setSkillQuery] = useState('');
+  const [skillCategory, setSkillCategory] = useState<SkillCategory | 'all'>('all');
+  const [trainedOnly, setTrainedOnly] = useState(false);
+  const [multiclassTarget, setMulticlassTarget] = useState<RoleName>('Solo');
+  const [ipToAdd, setIpToAdd] = useState('20');
+  const [feedback, setFeedback] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
+  const [lifepathDraft, setLifepathDraft] = useState<LifepathState | null>(null);
+  const [lifepathDirty, setLifepathDirty] = useState(false);
+
+  const character: CharacterRecord | null = useMemo(() => {
+    void revision;
+    if (!ready || !id) return null;
+    return store.characters.getById(id);
+  }, [ready, id, revision, store]);
+
+  const derived = useMemo(() => {
+    if (!character) return null;
+    return computeCharacterDerived({
+      stats: character.stats,
+      currentHp: character.currentHp,
+      currentHumanity: character.currentHumanity,
+      cyberware: character.cyberware,
+      maxHumanityModifier: character.maxHumanityModifier,
+    });
+  }, [character]);
+
+  const equippedArmorSp = useMemo(() => {
+    if (!character) return 0;
+    const armors = character.items.filter(
+      (i) => i.itemType === 'armor' && i.equipped && !i.details.isShield,
+    );
+    if (armors.length === 0) return 0;
+    return Math.max(...armors.map((a) => a.spCurrent ?? a.spMax ?? 0));
+  }, [character]);
+
+  const skillMap = useMemo(() => {
+    const map = new Map<string, { level: number; tempModifier: number }>();
+    if (!character) return map;
+    for (const s of character.skills) {
+      map.set(s.skillId, { level: s.level, tempModifier: s.tempModifier });
+    }
+    return map;
+  }, [character]);
+
+  const hydratedLifepath = useMemo(() => {
+    if (!character) return null;
+    return hydrateLifepathFromRecords(character.primaryRole, character.lifepath);
+  }, [character]);
+
+  const activeLifepath = lifepathDraft ?? hydratedLifepath;
+
+  const filteredSkills = useMemo(() => {
+    const q = skillQuery.trim().toLowerCase();
+    return COMPENDIUM.skills.filter((s) => {
+      const level = skillMap.get(s.id)?.level ?? 0;
+      if (skillCategory !== 'all' && s.category !== skillCategory) return false;
+      if (trainedOnly && level <= 0) return false;
+      if (!q) return true;
+      return (
+        s.name.toLowerCase().includes(q) ||
+        s.stat.toLowerCase().includes(q) ||
+        s.category.toLowerCase().includes(q)
+      );
+    });
+  }, [skillQuery, skillCategory, trainedOnly, skillMap]);
+
+  if (!ready) {
+    return (
+      <section className="hud-card">
+        <p className="hud-card-body">Carregando ficha...</p>
+      </section>
+    );
+  }
+
+  if (!character || !derived) {
+    return (
+      <section className="hud-card empty-state">
+        <h2>Personagem não encontrado</h2>
+        <p className="hud-card-body">A ficha solicitada não existe ou foi removida.</p>
+        <Link to="/" className="btn-primary">
+          <ArrowLeft size={16} aria-hidden="true" />
+          Voltar para Personagens
+        </Link>
+      </section>
+    );
+  }
+
+  const maxLuck = derived.effectiveStats.LUCK;
+  const availableMulticlassRoles = ALL_ROLE_NAMES.filter(
+    (r) => !character.roles.some((existing) => existing.roleName === r),
+  );
+  const selectedMulticlassTarget = availableMulticlassRoles.includes(multiclassTarget)
+    ? multiclassTarget
+    : (availableMulticlassRoles[0] ?? 'Solo');
+  const multiclassCheck = canMulticlassRole(character.roles, selectedMulticlassTarget);
+
+  async function patchCharacter(patch: Parameters<typeof store.characters.update>[1], msg?: string) {
+    if (!character) return;
+    setFeedback(null);
+    await store.characters.update(character.id, patch);
+    notifyMutation();
+    if (msg) {
+      setFeedback({ kind: 'info', text: msg });
+    }
+  }
+
+  async function handleAdjustHp(delta: number) {
+    if (!character || !derived) return;
+    const nextHp = Math.max(0, Math.min(derived.maxHp, character.currentHp + delta));
+    await patchCharacter({ currentHp: nextHp });
+  }
+
+  async function handleAdjustLuck(delta: number) {
+    if (!character) return;
+    const nextLuck = Math.max(0, Math.min(maxLuck, character.currentLuck + delta));
+    await patchCharacter({ currentLuck: nextLuck });
+  }
+
+  async function handleAdjustStat(key: StatKey, field: 'baseValue' | 'tempModifier', delta: number) {
+    if (!character) return;
+    const prev = character.stats[key];
+    const nextVal =
+      field === 'baseValue'
+        ? Math.max(1, Math.min(15, prev.baseValue + delta))
+        : Math.max(-10, Math.min(10, prev.tempModifier + delta));
+
+    await patchCharacter({
+      stats: {
+        [key]: {
+          baseValue: field === 'baseValue' ? nextVal : prev.baseValue,
+          tempModifier: field === 'tempModifier' ? nextVal : prev.tempModifier,
+        },
+      },
+    });
+  }
+
+  async function handleUpgradeSkillWithIp(skillId: string, skillName: string, isDoubleCost: boolean) {
+    if (!character) return;
+    const current = skillMap.get(skillId)?.level ?? 0;
+    const cost = getSkillUpgradeIpCost(current, isDoubleCost);
+    if (cost === null) return;
+    if (character.improvementPoints < cost) {
+      setFeedback({
+        kind: 'error',
+        text: `IP insuficiente para evoluir ${skillName} (precisa de ${cost} IP).`,
+      });
+      return;
+    }
+
+    const nextSkills = COMPENDIUM.skills
+      .map((def) => {
+        const existing = skillMap.get(def.id);
+        const level = def.id === skillId ? current + 1 : (existing?.level ?? 0);
+        const tempModifier = existing?.tempModifier ?? 0;
+        if (level <= 0 && tempModifier === 0) return null;
+        return {
+          skillId: def.id,
+          level,
+          isDoubleCost: def.isDoubleCost,
+          tempModifier,
+        };
+      })
+      .filter((s): s is NonNullable<typeof s> => s !== null);
+
+    await patchCharacter(
+      {
+        improvementPoints: character.improvementPoints - cost,
+        skills: nextSkills,
+      },
+      `${skillName} evoluiu para o nível ${current + 1} (-${cost} IP).`,
+    );
+  }
+
+  async function handleAdjustSkillModifier(skillId: string, isDoubleCost: boolean, delta: number) {
+    if (!character) return;
+    const current = skillMap.get(skillId) ?? { level: 0, tempModifier: 0 };
+    const nextMod = Math.max(-10, Math.min(10, current.tempModifier + delta));
+
+    const nextSkills = COMPENDIUM.skills
+      .map((def) => {
+        const existing = skillMap.get(def.id);
+        const level = existing?.level ?? 0;
+        const tempModifier = def.id === skillId ? nextMod : (existing?.tempModifier ?? 0);
+        if (level <= 0 && tempModifier === 0) return null;
+        return {
+          skillId: def.id,
+          level,
+          isDoubleCost: def.id === skillId ? isDoubleCost : def.isDoubleCost,
+          tempModifier,
+        };
+      })
+      .filter((s): s is NonNullable<typeof s> => s !== null);
+
+    await patchCharacter({ skills: nextSkills });
+  }
+
+  async function handleUpgradeRoleWithIp(roleId: string, roleName: RoleName, currentRank: number) {
+    if (!character) return;
+    const cost = getRoleUpgradeIpCost(currentRank);
+    if (cost === null) return;
+    if (character.improvementPoints < cost) {
+      setFeedback({
+        kind: 'error',
+        text: `IP insuficiente para subir ${roleName} para Rank ${currentRank + 1} (precisa de ${cost} IP).`,
+      });
+      return;
+    }
+
+    const nextRoles = character.roles.map((r) =>
+      r.id === roleId ? { ...r, rank: r.rank + 1 } : r,
+    );
+
+    await patchCharacter(
+      {
+        improvementPoints: character.improvementPoints - cost,
+        roles: nextRoles,
+      },
+      `${roleName} subiu para Rank ${currentRank + 1} (-${cost} IP).`,
+    );
+  }
+
+  async function handleUnlockMulticlass() {
+    if (!character) return;
+    if (!multiclassCheck.allowed) {
+      setFeedback({
+        kind: 'error',
+        text: multiclassCheck.reason ?? 'Multiclasse indisponível no momento.',
+      });
+      return;
+    }
+    if (character.improvementPoints < multiclassCheck.cost) {
+      setFeedback({
+        kind: 'error',
+        text: `IP insuficiente para desbloquear ${selectedMulticlassTarget} (precisa de ${multiclassCheck.cost} IP).`,
+      });
+      return;
+    }
+
+    const nextRoles = [
+      ...character.roles.map((r) => ({
+        id: r.id,
+        roleName: r.roleName,
+        rank: r.rank,
+        isPrimary: r.isPrimary,
+        details: r.details,
+      })),
+      {
+        roleName: selectedMulticlassTarget,
+        rank: 1,
+        isPrimary: false,
+        details: {},
+      },
+    ];
+
+    await patchCharacter(
+      {
+        improvementPoints: character.improvementPoints - multiclassCheck.cost,
+        roles: nextRoles,
+      },
+      `Nova Role desbloqueada: ${selectedMulticlassTarget} Rank 1 (-${multiclassCheck.cost} IP).`,
+    );
+  }
+
+  async function handleAddIp(amount: number) {
+    if (!character || Number.isNaN(amount)) return;
+    const nextIp = Math.max(0, character.improvementPoints + amount);
+    await patchCharacter(
+      { improvementPoints: nextIp },
+      amount >= 0 ? `+${amount} IP adicionados.` : `${amount} IP ajustados.`,
+    );
+  }
+
+  async function handleSaveLifepath() {
+    if (!character || !activeLifepath) return;
+    await patchCharacter(
+      { lifepath: serializeLifepathToRecords(activeLifepath) },
+      'Lifepath salvo na ficha.',
+    );
+    setLifepathDirty(false);
+    setLifepathDraft(null);
+  }
+
+  return (
+    <section>
+      <div className="sheet-topbar">
+        <Link to="/" className="back-link">
+          <ArrowLeft size={16} aria-hidden="true" />
+          <span>Personagens</span>
+        </Link>
+      </div>
+
+      {/* Sticky Character Header */}
+      <header className="sheet-header">
+        <div className="sheet-identity">
+          <div className="sheet-avatar" aria-hidden="true">
+            {character.handle.slice(0, 2).toUpperCase()}
+          </div>
+          <div>
+            <div className="sheet-name-row">
+              <h1 className="page-title">{character.handle}</h1>
+              {character.roles.map((r) => (
+                <span key={r.id} className="hud-badge">
+                  {r.roleName} {r.rank}
+                </span>
+              ))}
+            </div>
+            <p className="char-role-line">
+              {character.realName ? `${character.realName} · ` : ''}
+              Reputação {character.reputation} ({getReputationTier(character.reputation)}) ·{' '}
+              {character.eurobucks.toLocaleString('pt-BR')} eb · {character.improvementPoints} IP
+            </p>
+          </div>
+        </div>
+
+        <div className="sheet-vitals">
+          <div className="vital-box">
+            <span>HP · {derived.wound.label}</span>
+            <div className="vital-controls">
+              <button
+                type="button"
+                className="stepper-btn"
+                aria-label="Reduzir HP"
+                onClick={() => handleAdjustHp(-1)}
+              >
+                −
+              </button>
+              <strong>
+                {derived.currentHp}/{derived.maxHp}
+              </strong>
+              <button
+                type="button"
+                className="stepper-btn"
+                aria-label="Aumentar HP"
+                onClick={() => handleAdjustHp(1)}
+              >
+                +
+              </button>
+            </div>
+          </div>
+
+          <div className="vital-box">
+            <span>Armadura (SP)</span>
+            <strong>SP {equippedArmorSp}</strong>
+          </div>
+
+          <div className="vital-box">
+            <span>Humanidade · EMP {derived.humanity.effectiveEmp}</span>
+            <strong>
+              {derived.humanity.currentHumanity}/{derived.humanity.maxHumanity}
+            </strong>
+          </div>
+
+          <div className="vital-box">
+            <span>LUCK Atual</span>
+            <div className="vital-controls">
+              <button
+                type="button"
+                className="stepper-btn"
+                aria-label="Gastar LUCK"
+                disabled={character.currentLuck <= 0}
+                onClick={() => handleAdjustLuck(-1)}
+              >
+                −
+              </button>
+              <strong>
+                {character.currentLuck}/{maxLuck}
+              </strong>
+              <button
+                type="button"
+                className="stepper-btn"
+                aria-label="Recuperar LUCK"
+                disabled={character.currentLuck >= maxLuck}
+                onClick={() => handleAdjustLuck(1)}
+              >
+                +
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                title="Restaurar LUCK ao máximo"
+                aria-label="Restaurar LUCK"
+                onClick={() => patchCharacter({ currentLuck: maxLuck })}
+              >
+                <RotateCcw size={13} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {feedback && (
+        <div className={`hud-banner${feedback.kind === 'error' ? ' is-error' : ''}`} role="status">
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
+      {/* Sheet Tabs */}
+      <div className="compendium-tabs" role="tablist" aria-label="Abas da ficha">
+        {SHEET_TABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            className={`compendium-tab${activeTab === tab.id ? ' active' : ''}`}
+            onClick={() => setActiveTab(tab.id)}
+          >
+            {tab.id === 'overview' && <Sliders size={14} aria-hidden="true" />}
+            {tab.id === 'progression' && <TrendingUp size={14} aria-hidden="true" />}
+            {tab.id === 'equipment' && <Backpack size={14} aria-hidden="true" />}
+            {tab.id === 'lifepath' && <BookUser size={14} aria-hidden="true" />}
+            <span>{tab.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* TAB 1: STATs & Skills */}
+      {activeTab === 'overview' && (
+        <div className="compendium-stack">
+          <div className="derived-strip">
+            <div>
+              <span>Ferido Grave</span>
+              <strong>≤ {derived.seriouslyWoundedThreshold} HP</strong>
+            </div>
+            <div>
+              <span>Death Save</span>
+              <strong>&lt; {derived.deathSave}</strong>
+            </div>
+            <div>
+              <span>Penalidade Atual</span>
+              <strong>{derived.wound.checkPenalty === 0 ? '0' : derived.wound.checkPenalty}</strong>
+            </div>
+            <div>
+              <span>Deslocamento</span>
+              <strong>
+                {derived.movement.metersPerTurn}m ({derived.movement.squaresPerTurn}q)
+              </strong>
+            </div>
+            <div>
+              <span>Estado Mental</span>
+              <strong>{derived.humanity.psychosisLabel}</strong>
+            </div>
+          </div>
+
+          <div className="hud-panel">
+            <h2 className="compendium-section-title">Atributos (STATs)</h2>
+            <div className="sheet-stats-grid">
+              {STAT_KEYS.map((key) => {
+                const raw = character.stats[key];
+                const effective = derived.effectiveStats[key];
+                return (
+                  <div key={key} className="sheet-stat-card">
+                    <div className="sheet-stat-head">
+                      <span>{key}</span>
+                      <small>{STAT_DEFINITIONS[key].name}</small>
+                    </div>
+                    <strong className="sheet-stat-total">{effective}</strong>
+                    <div className="sheet-stat-edit">
+                      <span>Base {raw.baseValue}</span>
+                      <div className="mini-step">
+                        <button
+                          type="button"
+                          aria-label={`Diminuir modificador de ${key}`}
+                          onClick={() => handleAdjustStat(key, 'tempModifier', -1)}
+                        >
+                          −
+                        </button>
+                        <span>{raw.tempModifier >= 0 ? `+${raw.tempModifier}` : raw.tempModifier}</span>
+                        <button
+                          type="button"
+                          aria-label={`Aumentar modificador de ${key}`}
+                          onClick={() => handleAdjustStat(key, 'tempModifier', 1)}
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="hud-panel form-panel">
+            <div className="hud-card-header">
+              <h2 className="compendium-section-title">Perícias ({filteredSkills.length})</h2>
+              <span className="hud-badge">{character.improvementPoints} IP disponíveis</span>
+            </div>
+
+            <div className="toolbar" style={{ marginBottom: 0 }}>
+              <label className="search-box">
+                <Search size={15} aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label="Buscar perícia na ficha"
+                  placeholder="Filtrar perícia por nome ou STAT..."
+                  value={skillQuery}
+                  onChange={(e) => setSkillQuery(e.target.value)}
+                />
+              </label>
+
+              <select
+                className="toolbar-select"
+                aria-label="Filtrar categoria de perícia na ficha"
+                value={skillCategory}
+                onChange={(e) => setSkillCategory(e.target.value as SkillCategory | 'all')}
+              >
+                <option value="all">Todas as categorias</option>
+                <option value="Awareness">Awareness</option>
+                <option value="Body">Body</option>
+                <option value="Control">Control</option>
+                <option value="Education">Education</option>
+                <option value="Fighting">Fighting</option>
+                <option value="Performance">Performance</option>
+                <option value="Ranged Weapon">Ranged Weapon</option>
+                <option value="Social">Social</option>
+                <option value="Technique">Technique</option>
+              </select>
+
+              <label className="inline-check">
+                <input
+                  type="checkbox"
+                  checked={trainedOnly}
+                  onChange={(e) => setTrainedOnly(e.target.checked)}
+                />
+                <span>Apenas treinadas</span>
+              </label>
+            </div>
+
+            <div className="skill-editor-grid">
+              {filteredSkills.map((skill) => {
+                const entry = skillMap.get(skill.id);
+                const level = entry?.level ?? 0;
+                const mod = entry?.tempModifier ?? 0;
+                const statVal = derived.effectiveStats[skill.stat];
+                const totalBase = statVal + level + mod;
+                const ipCost = getSkillUpgradeIpCost(level, skill.isDoubleCost);
+
+                return (
+                  <div key={skill.id} className="skill-row-card sheet-skill-card">
+                    <div className="skill-row-info">
+                      <strong>
+                        {skill.name}
+                        {skill.isDoubleCost ? ' (x2)' : ''}
+                      </strong>
+                      <span className="char-role-line">
+                        {skill.stat} {statVal} + Nív {level}
+                        {mod !== 0 ? ` ${mod > 0 ? `+ ${mod}` : `- ${Math.abs(mod)}`}` : ''} ={' '}
+                        <strong>Base {totalBase}</strong>
+                      </span>
+                    </div>
+
+                    <div className="sheet-skill-actions">
+                      <div className="mini-step" title="Modificador temporário">
+                        <button
+                          type="button"
+                          aria-label={`Diminuir modificador de ${skill.name}`}
+                          onClick={() => handleAdjustSkillModifier(skill.id, skill.isDoubleCost, -1)}
+                        >
+                          −
+                        </button>
+                        <span>{mod >= 0 ? `+${mod}` : mod}</span>
+                        <button
+                          type="button"
+                          aria-label={`Aumentar modificador de ${skill.name}`}
+                          onClick={() => handleAdjustSkillModifier(skill.id, skill.isDoubleCost, 1)}
+                        >
+                          +
+                        </button>
+                      </div>
+
+                      {ipCost !== null ? (
+                        <button
+                          type="button"
+                          className="ip-upgrade-btn"
+                          disabled={character.improvementPoints < ipCost}
+                          aria-label={`Evoluir ${skill.name} por ${ipCost} IP`}
+                          onClick={() =>
+                            handleUpgradeSkillWithIp(skill.id, skill.name, skill.isDoubleCost)
+                          }
+                        >
+                          +1 ({ipCost} IP)
+                        </button>
+                      ) : (
+                        <span className="hud-badge">Máx</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: Progression (IP, Multiclassing & Reputation) */}
+      {activeTab === 'progression' && (
+        <div className="compendium-stack">
+          <div className="hud-grid">
+            <article className="hud-card">
+              <div className="hud-card-header">
+                <h2 className="hud-card-title">
+                  <Sparkles size={17} aria-hidden="true" />
+                  <span>Pontos de Evolução (IP)</span>
+                </h2>
+                <span className="hud-badge">{character.improvementPoints} IP</span>
+              </div>
+              <p className="hud-card-body">
+                Adicione IP recebidos ao fim da sessão e evolua Roles ou Perícias usando a tabela
+                oficial (x1: nível × 20 IP · x2: nível × 40 IP · Role: rank × 60 IP).
+              </p>
+              <div className="header-actions">
+                {[10, 20, 50, 100].map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => handleAddIp(amt)}
+                  >
+                    +{amt} IP
+                  </button>
+                ))}
+              </div>
+              <div className="inline-form-row">
+                <input
+                  type="number"
+                  className="lifepath-input"
+                  aria-label="Valor personalizado de IP"
+                  value={ipToAdd}
+                  onChange={(e) => setIpToAdd(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => handleAddIp(Number(ipToAdd))}
+                >
+                  <Plus size={15} aria-hidden="true" />
+                  Aplicar IP
+                </button>
+              </div>
+            </article>
+
+            <article className="hud-card">
+              <div className="hud-card-header">
+                <h2 className="hud-card-title">
+                  <Award size={17} aria-hidden="true" />
+                  <span>Reputação em Night City</span>
+                </h2>
+                <span className="hud-badge">Nível {character.reputation}/10</span>
+              </div>
+              <p className="hud-card-body">
+                <strong>{getReputationTier(character.reputation)}</strong>
+              </p>
+              <div className="stepper-control">
+                <button
+                  type="button"
+                  className="stepper-btn"
+                  aria-label="Reduzir Reputação"
+                  disabled={character.reputation <= 0}
+                  onClick={() =>
+                    patchCharacter({ reputation: Math.max(0, character.reputation - 1) })
+                  }
+                >
+                  −
+                </button>
+                <strong className="stepper-value">{character.reputation}</strong>
+                <button
+                  type="button"
+                  className="stepper-btn"
+                  aria-label="Aumentar Reputação"
+                  disabled={character.reputation >= 10}
+                  onClick={() =>
+                    patchCharacter({ reputation: Math.min(10, character.reputation + 1) })
+                  }
+                >
+                  +
+                </button>
+              </div>
+              <label className="form-field">
+                <span>Eventos de Reputação &amp; Anotações</span>
+                <textarea
+                  className="lifepath-textarea"
+                  rows={3}
+                  placeholder="Registre feitos marcantes que espalharam seu nome pelas ruas..."
+                  defaultValue={character.notes}
+                  onBlur={(e) => {
+                    if (e.target.value !== character.notes) {
+                      void patchCharacter({ notes: e.target.value });
+                    }
+                  }}
+                />
+              </label>
+            </article>
+          </div>
+
+          {/* Roles & Multiclassing */}
+          <div className="hud-panel form-panel">
+            <div className="hud-card-header">
+              <h2 className="compendium-section-title">Roles &amp; Multiclasse</h2>
+              <span className="hud-badge">{character.roles.length} Role(s)</span>
+            </div>
+
+            <div className="hud-grid">
+              {character.roles.map((r) => {
+                const def = getRoleByName(r.roleName);
+                const cost = getRoleUpgradeIpCost(r.rank);
+                return (
+                  <article key={r.id} className="hud-card">
+                    <div className="hud-card-header">
+                      <h3 className="hud-card-title">
+                        {r.roleName} · Rank {r.rank}
+                      </h3>
+                      <span className="hud-badge">{def?.abilityName ?? 'Role Ability'}</span>
+                    </div>
+                    {def && <p className="hud-card-body">{def.abilitySummary}</p>}
+                    {def?.edgerunners2077Notes && (
+                      <p className="compendium-meta">{def.edgerunners2077Notes}</p>
+                    )}
+                    <div className="form-actions">
+                      {cost !== null && r.rank < MAX_ROLE_RANK ? (
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          disabled={character.improvementPoints < cost}
+                          onClick={() => handleUpgradeRoleWithIp(r.id, r.roleName, r.rank)}
+                        >
+                          Subir para Rank {r.rank + 1} ({cost} IP)
+                        </button>
+                      ) : (
+                        <span className="hud-badge">Rank Máximo</span>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            {availableMulticlassRoles.length > 0 && (
+              <div className="multiclass-box">
+                <div>
+                  <strong>Multiclasse (Nova Role — Rank 1 · {multiclassCheck.cost} IP)</strong>
+                  <p className="compendium-meta">
+                    {multiclassCheck.allowed
+                      ? 'Todas as suas Roles atingiram Rank 4+: você pode desbloquear uma nova Role.'
+                      : multiclassCheck.reason}
+                  </p>
+                </div>
+
+                <div className="inline-form-row">
+                  <select
+                    className="toolbar-select"
+                    aria-label="Escolher Role para multiclasse"
+                    value={selectedMulticlassTarget}
+                    onChange={(e) => setMulticlassTarget(e.target.value as RoleName)}
+                  >
+                    {availableMulticlassRoles.map((roleName) => (
+                      <option key={roleName} value={roleName}>
+                        {roleName}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={
+                      !multiclassCheck.allowed ||
+                      character.improvementPoints < multiclassCheck.cost
+                    }
+                    onClick={handleUnlockMulticlass}
+                  >
+                    Desbloquear ({multiclassCheck.cost} IP)
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: Equipment & Cyberware Snapshot */}
+      {activeTab === 'equipment' && (
+        <div className="hud-grid">
+          <article className="hud-card">
+            <div className="hud-card-header">
+              <h2 className="hud-card-title">
+                <Shield size={17} aria-hidden="true" />
+                <span>Cyberware Instalado ({character.cyberware.length})</span>
+              </h2>
+            </div>
+            {character.cyberware.length === 0 ? (
+              <p className="compendium-meta">Nenhum cyberware instalado.</p>
+            ) : (
+              <p className="compendium-tags">
+                {character.cyberware.map((cw) => (
+                  <span key={cw.id} className={cw.isFreeCreation ? 'tag-highlight' : undefined}>
+                    {cw.name}
+                    {cw.isFreeCreation ? ' (Grátis)' : ` · HL ${cw.humanityLoss}`}
+                  </span>
+                ))}
+              </p>
+            )}
+          </article>
+
+          <article className="hud-card">
+            <div className="hud-card-header">
+              <h2 className="hud-card-title">
+                <Backpack size={17} aria-hidden="true" />
+                <span>Inventário &amp; Arsenal ({character.items.length})</span>
+              </h2>
+            </div>
+            {character.items.length === 0 ? (
+              <p className="compendium-meta">Nenhum item no inventário.</p>
+            ) : (
+              <p className="compendium-tags">
+                {character.items.map((item) => (
+                  <span key={item.id}>
+                    {item.name}
+                    {item.spMax !== null ? ` (SP ${item.spCurrent ?? item.spMax})` : ''}
+                    {item.ammoMax !== null ? ` (${item.ammoCurrent ?? item.ammoMax}/${item.ammoMax})` : ''}
+                  </span>
+                ))}
+              </p>
+            )}
+          </article>
+        </div>
+      )}
+
+      {/* TAB 4: Lifepath Editor */}
+      {activeTab === 'lifepath' && activeLifepath && (
+        <div className="compendium-stack">
+          <LifepathEditor
+            role={character.primaryRole}
+            value={activeLifepath}
+            onChange={(next) => {
+              setLifepathDraft(next);
+              setLifepathDirty(true);
+            }}
+          />
+          <div className="wizard-footer">
+            <span className="compendium-meta">
+              {lifepathDirty
+                ? 'Você possui alterações não salvas no Lifepath.'
+                : 'Lifepath sincronizado com a ficha.'}
+            </span>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={!lifepathDirty}
+              onClick={handleSaveLifepath}
+            >
+              <Check size={16} aria-hidden="true" />
+              Salvar Lifepath
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

@@ -1,6 +1,7 @@
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { DatabaseProvider } from '@ui/context/DatabaseContext';
 import { AppShell } from '@ui/layout/AppShell';
+import { CharacterSheetPage } from '@ui/pages/CharacterSheetPage';
 import { CharactersPage } from '@ui/pages/CharactersPage';
 import { CombatPage } from '@ui/pages/CombatPage';
 import { CompendiumPage } from '@ui/pages/CompendiumPage';
@@ -11,6 +12,7 @@ export function AppRoutes() {
     <Routes>
       <Route path="/" element={<AppShell />}>
         <Route index element={<CharactersPage />} />
+        <Route path="character/:id" element={<CharacterSheetPage />} />
         <Route path="creator" element={<CreatorPage />} />
         <Route path="compendium" element={<CompendiumPage />} />
         <Route path="combat" element={<CombatPage />} />

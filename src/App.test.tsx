@@ -81,7 +81,7 @@ describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
     expect(screen.getByRole('heading', { name: /Combate & Encontros/i })).toBeInTheDocument();
   });
 
-  it('creates a full character end-to-end via the 6-step Creator Wizard including Lifepath', async () => {
+  it('creates a full character via Creator Wizard, opens interactive sheet, spends IP and multiclasses', async () => {
     renderApp(['/creator']);
 
     // Load a 2077 pre-generated Netrunner ("Nyx")
@@ -92,7 +92,7 @@ describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
     fireEvent.click(screen.getByRole('button', { name: /5\. Lifepath/i }));
     fireEvent.click(screen.getByRole('button', { name: /Rolar Lifepath Completo/i }));
 
-    // Jump to Review step and save
+    // Jump to Review step and save -> redirects straight to interactive sheet
     fireEvent.click(screen.getByRole('button', { name: /6\. Revisão/i }));
 
     await waitFor(() => {
@@ -102,8 +102,23 @@ describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Finalizar e Salvar Ficha/i }));
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /Personagens & Fichas/i })).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Nyx' })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /Evolução & Reputação/i })).toBeInTheDocument();
+    });
+
+    // Open Progression tab, grant 100 IP, and unlock a Multiclass Role (60 IP)
+    fireEvent.click(screen.getByRole('tab', { name: /Evolução & Reputação/i }));
+    fireEvent.click(screen.getByRole('button', { name: /\+100 IP/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('100 IP')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Desbloquear \(60 IP\)/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Nova Role desbloqueada/i)).toBeInTheDocument();
+      expect(screen.getByText('40 IP')).toBeInTheDocument();
     });
   });
 
