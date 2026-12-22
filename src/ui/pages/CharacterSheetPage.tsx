@@ -26,6 +26,7 @@ import { ALL_ROLE_NAMES, type CharacterRecord, type RoleName } from '@db/index';
 import {
   canMulticlassRole,
   computeCharacterDerived,
+  getPassiveRoleSkillBonus,
   getReputationTier,
   getRoleUpgradeIpCost,
   getSkillUpgradeIpCost,
@@ -35,12 +36,14 @@ import {
   type StatKey,
 } from '@rules/index';
 import { LifepathEditor } from '@ui/components/LifepathEditor';
+import { RoleAbilitiesPanel } from '@ui/components/RoleAbilitiesPanel';
 import { useDatabase } from '@ui/context/DatabaseContext';
 
-type SheetTab = 'overview' | 'progression' | 'equipment' | 'lifepath';
+type SheetTab = 'overview' | 'roles' | 'progression' | 'equipment' | 'lifepath';
 
 const SHEET_TABS: Array<{ id: SheetTab; label: string }> = [
   { id: 'overview', label: 'STATs & Perícias' },
+  { id: 'roles', label: 'Habilidades de Role' },
   { id: 'progression', label: 'Evolução & Reputação' },
   { id: 'equipment', label: 'Equipamento & Cromos' },
   { id: 'lifepath', label: 'Lifepath' },
@@ -333,6 +336,28 @@ export function CharacterSheetPage() {
     setLifepathDraft(null);
   }
 
+  async function handleUpdateRoleDetails(roleId: string, details: Record<string, unknown>) {
+    if (!character) return;
+    const nextRoles = character.roles.map((r) =>
+      r.id === roleId
+        ? {
+            id: r.id,
+            roleName: r.roleName,
+            rank: r.rank,
+            isPrimary: r.isPrimary,
+            details,
+          }
+        : {
+            id: r.id,
+            roleName: r.roleName,
+            rank: r.rank,
+            isPrimary: r.isPrimary,
+            details: r.details,
+          },
+    );
+    await patchCharacter({ roles: nextRoles });
+  }
+
   return (
     <section>
       <div className="sheet-topbar">
@@ -459,6 +484,7 @@ export function CharacterSheetPage() {
             onClick={() => setActiveTab(tab.id)}
           >
             {tab.id === 'overview' && <Sliders size={14} aria-hidden="true" />}
+            {tab.id === 'roles' && <Shield size={14} aria-hidden="true" />}
             {tab.id === 'progression' && <TrendingUp size={14} aria-hidden="true" />}
             {tab.id === 'equipment' && <Backpack size={14} aria-hidden="true" />}
             {tab.id === 'lifepath' && <BookUser size={14} aria-hidden="true" />}
@@ -585,8 +611,9 @@ export function CharacterSheetPage() {
                 const entry = skillMap.get(skill.id);
                 const level = entry?.level ?? 0;
                 const mod = entry?.tempModifier ?? 0;
+                const roleBonus = getPassiveRoleSkillBonus(character.roles, skill.id);
                 const statVal = derived.effectiveStats[skill.stat];
-                const totalBase = statVal + level + mod;
+                const totalBase = statVal + level + mod + roleBonus.bonus;
                 const ipCost = getSkillUpgradeIpCost(level, skill.isDoubleCost);
 
                 return (
@@ -598,6 +625,7 @@ export function CharacterSheetPage() {
                       </strong>
                       <span className="char-role-line">
                         {skill.stat} {statVal} + Nív {level}
+                        {roleBonus.bonus > 0 ? ` + Role ${roleBonus.bonus}` : ''}
                         {mod !== 0 ? ` ${mod > 0 ? `+ ${mod}` : `- ${Math.abs(mod)}`}` : ''} ={' '}
                         <strong>Base {totalBase}</strong>
                       </span>
@@ -646,7 +674,15 @@ export function CharacterSheetPage() {
         </div>
       )}
 
-      {/* TAB 2: Progression (IP, Multiclassing & Reputation) */}
+      {/* TAB 2: Role Abilities */}
+      {activeTab === 'roles' && (
+        <RoleAbilitiesPanel
+          roles={character.roles}
+          onUpdateRoleDetails={handleUpdateRoleDetails}
+        />
+      )}
+
+      {/* TAB 3: Progression (IP, Multiclassing & Reputation) */}
       {activeTab === 'progression' && (
         <div className="compendium-stack">
           <div className="hud-grid">

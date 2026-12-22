@@ -120,6 +120,11 @@ describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
       expect(screen.getByText(/Nova Role desbloqueada/i)).toBeInTheDocument();
       expect(screen.getByText('40 IP')).toBeInTheDocument();
     });
+
+    // Check Role Abilities tab displays Netrunner Interface (2077) + multiclassed Solo Combat Awareness
+    fireEvent.click(screen.getByRole('tab', { name: /Habilidades de Role/i }));
+    expect(screen.getByText(/3 NET Actions \/ turno/i)).toBeInTheDocument();
+    expect(screen.getByText(/Solo — Combat Awareness/i)).toBeInTheDocument();
   });
 
   it('redirects unknown routes back to Characters', () => {

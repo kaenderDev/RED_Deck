@@ -12,3 +12,4 @@ export * from './stats';
 export * from './derived';
 export * from './creation';
 export * from './progression';
+export * from './roleAbilities';
