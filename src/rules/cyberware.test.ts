@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { COMPENDIUM } from '@data/index';
 import type { CharacterCyberwareRecord } from '@db/types';
+import { computeCharacterDerived } from './derived';
 import {
+  getCyberwareInitiativeBonus,
   getCyberwareSlotPools,
   getNeuroportDefenseSummary,
   resolveExperimentalSandevistanActivation,
   rollHumanityDice,
   validateCyberwareInstallation,
 } from './cyberware';
+import type { StatBlock } from './stats';
 
 function makeInstalled(itemId: string, id = itemId): CharacterCyberwareRecord {
   const def = COMPENDIUM.cyberware.find((c) => c.id === itemId)!;
@@ -109,5 +112,67 @@ describe('Cyberware Option Slots, 2077 Prerequisites & Humanity Rules', () => {
       directHpDamage: 8,
       enteredExtremeCyberpsychosis: true,
     });
+  });
+
+  it('enforces Linear Frame prerequisites, Skinweave/Subdermal exclusivity, BODY boosts, Pain Editor, Kerenzikov, and armor penalty', () => {
+    const base = [makeInstalled('cemk-neuroport')];
+    // Linear Frame Sigma requires Grafted Muscle & Bone Lace + BODY >= 6
+    expect(
+      validateCyberwareInstallation(base, byId('cw-linear-frame-sigma'), { baseBody: 6 }).allowed,
+    ).toBe(false);
+
+    const withGrafted = [...base, makeInstalled('cw-grafted-muscle-bone-lace')];
+    expect(
+      validateCyberwareInstallation(withGrafted, byId('cw-linear-frame-sigma'), { baseBody: 5 })
+        .allowed,
+    ).toBe(false);
+    expect(
+      validateCyberwareInstallation(withGrafted, byId('cw-linear-frame-sigma'), { baseBody: 6 })
+        .allowed,
+    ).toBe(true);
+
+    // Skinweave and Subdermal Armor are mutually exclusive
+    const withSkinweave = [...base, makeInstalled('cw-skinweave')];
+    expect(validateCyberwareInstallation(withSkinweave, byId('cw-subdermal-armor')).allowed).toBe(
+      false,
+    );
+
+    // Derived stats: Linear Frame Sigma -> BODY 12 (Max HP = 10 + 5*ceil((12+6)/2) = 55),
+    // Pain Editor ignores Seriously Wounded -2, Armor Penalty -2 reduces REF/DEX/MOVE
+    const stats: StatBlock = {
+      INT: { baseValue: 6 },
+      REF: { baseValue: 7 },
+      DEX: { baseValue: 7 },
+      TECH: { baseValue: 6 },
+      COOL: { baseValue: 6 },
+      WILL: { baseValue: 6 },
+      LUCK: { baseValue: 6 },
+      MOVE: { baseValue: 6 },
+      BODY: { baseValue: 6 },
+      EMP: { baseValue: 6 },
+    };
+    const installedFull = [
+      makeInstalled('cemk-neuroport'),
+      makeInstalled('cw-grafted-muscle-bone-lace'),
+      makeInstalled('cw-linear-frame-sigma'),
+      makeInstalled('cw-pain-editor'),
+      makeInstalled('cw-kerenzikov'),
+    ];
+    const derived = computeCharacterDerived({
+      stats,
+      currentHp: 20, // <= 28 (Seriously Wounded)
+      currentHumanity: 40,
+      cyberware: installedFull,
+      armorPenalty: -2,
+    });
+    expect(derived.effectiveStats.BODY).toBe(12);
+    expect(derived.maxHp).toBe(55);
+    expect(derived.deathSave).toBe(12);
+    expect(derived.effectiveStats.REF).toBe(5);
+    expect(derived.effectiveStats.DEX).toBe(5);
+    expect(derived.effectiveStats.MOVE).toBe(4);
+    expect(derived.wound.state).toBe('seriously_wounded');
+    expect(derived.wound.checkPenalty).toBe(0); // Suppressed by Pain Editor!
+    expect(getCyberwareInitiativeBonus(installedFull)).toBe(2); // Kerenzikov
   });
 });

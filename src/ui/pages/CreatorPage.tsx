@@ -5,12 +5,9 @@ import {
   ChevronRight,
   Cpu,
   Dices,
-  Layers,
   Search,
   Shield,
   Sliders,
-  Sparkles,
-  UserCheck,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -23,8 +20,7 @@ import {
   type LifepathState,
   type SkillCategory,
 } from '@data/index';
-import { LifepathEditor } from '@ui/components/LifepathEditor';
-import { ALL_ROLE_NAMES, type RoleName } from '@db/index';
+import { ALL_ROLE_NAMES, type CharacterCyberwareRecord, type RoleName } from '@db/index';
 import {
   COMPLETE_PACKAGE_FASHION_BUDGET,
   COMPLETE_PACKAGE_GEAR_BUDGET,
@@ -39,45 +35,40 @@ import {
   isCreationStatsValid,
   ROLE_STARTER_PACKAGES,
   rollEdgerunnerStatsForRole,
-  SETTING_INFO,
   STAT_DEFINITIONS,
   STAT_KEYS,
-  TEMPLATE_STARTING_EUROBUCKS,
   validateCompletePackageStats,
   validateCreationBudgets,
   validateCreationSkills,
+  validateCyberwareInstallation,
   type CreationMethod,
   type StatBlock,
   type StatKey,
 } from '@rules/index';
+import { LifepathEditor } from '@ui/components/LifepathEditor';
 import { useDatabase } from '@ui/context/DatabaseContext';
 
 type WizardStep = 0 | 1 | 2 | 3 | 4 | 5;
 type GearPickerTab = 'weapons' | 'armors' | 'cyberware' | 'gear' | 'fashion';
 
-interface FashionPreset {
-  id: string;
-  name: string;
-  cost: number;
-  description: string;
-}
-
-const FASHION_PRESETS: FashionPreset[] = [
-  { id: 'fash-generic-chic', name: 'Generic Chic (Conjunto)', cost: 100, description: 'Roupas urbanas versáteis do dia a dia.' },
-  { id: 'fash-gang-colors', name: 'Gang Colors (Jaqueta & Estilo)', cost: 100, description: 'Visual marcante das ruas de Night City.' },
-  { id: 'fash-leisurewear', name: 'Leisurewear / Streetwear', cost: 200, description: 'Conforto atlético e estilo neon moderno.' },
-  { id: 'fash-nomad-leathers', name: 'Nomad Leathers', cost: 200, description: 'Couro pesado das estradas e Badlands.' },
-  { id: 'fash-urban-flash', name: 'Urban Flash (Techwear)', cost: 300, description: 'Tecidos luminosos, visores e corte futurista.' },
-  { id: 'fash-businesswear', name: 'Businesswear Corporativo', cost: 400, description: 'Terno de corte impecável para reuniões corpo.' },
-  { id: 'fash-high-fashion', name: 'High Fashion / Neo-Kitsch', cost: 600, description: 'Peça de grife para clubes VIP e Afterlife.' },
-];
+const SKILL_CATEGORY_LABELS: Record<SkillCategory, string> = {
+  Awareness: 'Consciência (Awareness)',
+  Body: 'Corpo (Body)',
+  Control: 'Controle (Control)',
+  Education: 'Educação (Education)',
+  Fighting: 'Combate Corpo a Corpo (Fighting)',
+  Performance: 'Performance',
+  'Ranged Weapon': 'Armas à Distância (Ranged)',
+  Social: 'Social',
+  Technique: 'Técnica (Technique)',
+};
 
 const WIZARD_STEPS: Array<{ id: WizardStep; label: string }> = [
   { id: 0, label: '1. Método & Perfil' },
   { id: 1, label: '2. Atributos' },
   { id: 2, label: '3. Perícias' },
-  { id: 3, label: '4. Equipamento' },
-  { id: 4, label: '5. Lifepath' },
+  { id: 3, label: '4. Equipamentos' },
+  { id: 4, label: '5. História (Lifepath)' },
   { id: 5, label: '6. Revisão' },
 ];
 
@@ -88,65 +79,42 @@ const METHOD_CARDS: Array<{
   description: string;
 }> = [
   {
-    id: 'streetrat',
-    title: 'Streetrat',
-    badge: 'Rápido',
-    description: 'Pacote pronto da Role com atributos, perícias e equipamentos balanceados.',
-  },
-  {
     id: 'edgerunner',
-    title: 'Edgerunner',
-    badge: 'Tabelas',
-    description: 'Role os STATs na tabela oficial da Role (1d10) e ajuste perícias e itens.',
+    title: 'Rolar Status',
+    badge: 'Tabela 1d10',
+    description:
+      'Role os 10 atributos na tabela oficial da sua Função (Role) usando 1d10 e monte perícias e equipamentos dentro das regras oficiais.',
   },
   {
     id: 'complete_package',
-    title: 'Complete Package',
-    badge: 'Customizado',
-    description: 'Distribua manualmente 62 pts de STAT, 86 pts de Perícia e 2.550 eb + 800 eb de estilo.',
-  },
-  {
-    id: 'pregen',
-    title: 'Pré-Gerados',
-    badge: '6 Fichas',
-    description: 'Escolha um Edgerunner pronto de 2077 e personalize antes de salvar.',
+    title: 'Status Manuais',
+    badge: '62 Pontos',
+    description:
+      'Distribua manualmente exatamente 62 pontos nos 10 atributos (entre 2 e 8), 86 pontos em perícias e 2.550 eb + 800 eb de estilo.',
   },
 ];
-
-function cloneRoleLoadout(role: RoleName) {
-  const pkg = ROLE_STARTER_PACKAGES[role];
-  return {
-    stats: { ...pkg.stats },
-    skills: { ...pkg.skillLevels },
-    weaponIds: [...pkg.weaponIds],
-    armorIds: [...pkg.armorIds],
-    cyberwareIds: [...pkg.cyberwareIds],
-    gearIds: [...pkg.gearIds],
-  };
-}
 
 export function CreatorPage() {
   const navigate = useNavigate();
   const { store, ready, revision, notifyMutation } = useDatabase();
 
-  const initialLoadout = useMemo(() => cloneRoleLoadout('Solo'), []);
-
   const [step, setStep] = useState<WizardStep>(0);
-  const [method, setMethod] = useState<CreationMethod>('streetrat');
+  const [method, setMethod] = useState<CreationMethod>('edgerunner');
   const [handle, setHandle] = useState('');
   const [realName, setRealName] = useState('');
   const [role, setRole] = useState<RoleName>('Solo');
   const [campaignId, setCampaignId] = useState('');
   const [includeFreeNeuroport, setIncludeFreeNeuroport] = useState(true);
-  const [selectedPregenId, setSelectedPregenId] = useState<string | null>(null);
 
-  const [stats, setStats] = useState<Record<StatKey, number>>(initialLoadout.stats);
-  const [skills, setSkills] = useState<Record<string, number>>(initialLoadout.skills);
-  const [weaponIds, setWeaponIds] = useState<string[]>(initialLoadout.weaponIds);
-  const [armorIds, setArmorIds] = useState<string[]>(initialLoadout.armorIds);
-  const [cyberwareIds, setCyberwareIds] = useState<string[]>(initialLoadout.cyberwareIds);
-  const [gearIds, setGearIds] = useState<string[]>(initialLoadout.gearIds);
-  const [fashionIds, setFashionIds] = useState<string[]>(['fash-urban-flash']);
+  const [stats, setStats] = useState<Record<StatKey, number>>(() =>
+    rollEdgerunnerStatsForRole('Solo'),
+  );
+  const [skills, setSkills] = useState<Record<string, number>>(() => getBaselineSkills());
+  const [weaponIds, setWeaponIds] = useState<string[]>([]);
+  const [armorIds, setArmorIds] = useState<string[]>([]);
+  const [cyberwareIds, setCyberwareIds] = useState<string[]>([]);
+  const [gearIds, setGearIds] = useState<string[]>([]);
+  const [fashionIds, setFashionIds] = useState<string[]>([]);
   const [lifepath, setLifepath] = useState<LifepathState>(() => createEmptyLifepathState('Solo'));
 
   // Filters inside Steps 3 & 4
@@ -155,6 +123,7 @@ export function CreatorPage() {
   const [trainedOnly, setTrainedOnly] = useState(false);
   const [gearTab, setGearTab] = useState<GearPickerTab>('weapons');
   const [gearQuery, setGearQuery] = useState('');
+  const [cyberwareError, setCyberwareError] = useState<string | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -169,23 +138,88 @@ export function CreatorPage() {
   const weaponMap = useMemo(() => new Map(COMPENDIUM.weapons.map((w) => [w.id, w])), []);
   const armorMap = useMemo(() => new Map(COMPENDIUM.armors.map((a) => [a.id, a])), []);
   const cyberwareMap = useMemo(() => new Map(COMPENDIUM.cyberware.map((c) => [c.id, c])), []);
+  const nonFashionGear = useMemo(
+    () => COMPENDIUM.gear.filter((g) => g.category !== 'fashion'),
+    [],
+  );
+  const fashionItems = useMemo(
+    () => COMPENDIUM.gear.filter((g) => g.category === 'fashion'),
+    [],
+  );
   const gearMap = useMemo(() => new Map(COMPENDIUM.gear.map((g) => [g.id, g])), []);
-  const fashionMap = useMemo(() => new Map(FASHION_PRESETS.map((f) => [f.id, f])), []);
 
   const selectableCyberware = useMemo(
     () => COMPENDIUM.cyberware.filter((c) => c.id !== 'cemk-neuroport'),
     [],
   );
 
+  // Build simulated CharacterCyberwareRecord[] so official installation & slot rules validate live
+  const simulatedCyberware = useMemo<CharacterCyberwareRecord[]>(() => {
+    const list: CharacterCyberwareRecord[] = [];
+    if (includeFreeNeuroport) {
+      const np = cyberwareMap.get('cemk-neuroport');
+      if (np) {
+        list.push({
+          id: 'sim-neuroport',
+          characterId: 'draft',
+          itemId: np.id,
+          name: np.name,
+          category: np.category,
+          era: '2070s',
+          isBorgware: np.isBorgware,
+          isFreeCreation: true,
+          parentCyberwareId: null,
+          optionSlotsUsed: np.optionSlotsUsed,
+          optionSlotsProvided: np.optionSlotsProvided,
+          humanityLoss: 0,
+          maxHumanityPenalty: 0,
+          installed: true,
+          details: {},
+        });
+      }
+    }
+    for (const id of cyberwareIds) {
+      const def = cyberwareMap.get(id);
+      if (!def) continue;
+      list.push({
+        id: `sim-${def.id}`,
+        characterId: 'draft',
+        itemId: def.id,
+        name: def.name,
+        category: def.category,
+        era: '2070s',
+        isBorgware: def.isBorgware,
+        isFreeCreation: false,
+        parentCyberwareId: null,
+        optionSlotsUsed: def.optionSlotsUsed,
+        optionSlotsProvided: def.optionSlotsProvided,
+        humanityLoss: def.humanityLossAverage,
+        maxHumanityPenalty: def.maxHumanityPenalty,
+        installed: true,
+        details: {},
+      });
+    }
+    return list;
+  }, [includeFreeNeuroport, cyberwareIds, cyberwareMap]);
+
   // Derived rules & validations
   const statValidation = useMemo(() => validateCompletePackageStats(stats), [stats]);
   const skillValidation = useMemo(() => validateCreationSkills(skills), [skills]);
 
-  const { gearSpent, fashionSpent, extraHumanityLoss } = useMemo(() => {
+  const { gearSpent, fashionSpent, extraHumanityLoss, highestArmorPenalty } = useMemo(() => {
     let gCost = 0;
     let hl = 0;
+    let worstArmorPen = 0;
     for (const id of weaponIds) gCost += weaponMap.get(id)?.cost ?? 0;
-    for (const id of armorIds) gCost += armorMap.get(id)?.cost ?? 0;
+    for (const id of armorIds) {
+      const arm = armorMap.get(id);
+      if (arm) {
+        gCost += arm.cost;
+        if (!arm.isShield && arm.armorPenalty < worstArmorPen) {
+          worstArmorPen = arm.armorPenalty;
+        }
+      }
+    }
     for (const id of gearIds) gCost += gearMap.get(id)?.cost ?? 0;
     for (const id of cyberwareIds) {
       const cw = cyberwareMap.get(id);
@@ -196,10 +230,15 @@ export function CreatorPage() {
     }
 
     let fCost = 0;
-    for (const id of fashionIds) fCost += fashionMap.get(id)?.cost ?? 0;
+    for (const id of fashionIds) fCost += gearMap.get(id)?.cost ?? 0;
 
-    return { gearSpent: gCost, fashionSpent: fCost, extraHumanityLoss: hl };
-  }, [weaponIds, armorIds, gearIds, cyberwareIds, fashionIds, weaponMap, armorMap, gearMap, cyberwareMap, fashionMap]);
+    return {
+      gearSpent: gCost,
+      fashionSpent: fCost,
+      extraHumanityLoss: hl,
+      highestArmorPenalty: worstArmorPen,
+    };
+  }, [weaponIds, armorIds, gearIds, cyberwareIds, fashionIds, weaponMap, armorMap, gearMap, cyberwareMap]);
 
   const budgetValidation = useMemo(
     () => validateCreationBudgets(gearSpent, fashionSpent),
@@ -215,43 +254,45 @@ export function CreatorPage() {
   }, [stats]);
 
   const derived = useMemo(() => {
-    const cwInputs = [
-      ...(includeFreeNeuroport
-        ? [{ category: 'neuralware', isBorgware: false, isFreeCreation: true, installed: true, maxHumanityPenalty: 0 }]
-        : []),
-      ...cyberwareIds
-        .map((id) => cyberwareMap.get(id))
-        .filter((cw): cw is NonNullable<typeof cw> => Boolean(cw))
-        .map((cw) => ({
-          category: cw.category,
-          isBorgware: cw.isBorgware,
-          isFreeCreation: false,
-          installed: true,
-          maxHumanityPenalty: cw.maxHumanityPenalty,
-        })),
-    ];
-
     const baseHumanity = stats.EMP * 10;
     return computeCharacterDerived({
       stats: statBlock,
       currentHp: 999,
       currentHumanity: baseHumanity - extraHumanityLoss,
-      cyberware: cwInputs,
+      cyberware: simulatedCyberware,
+      armorPenalty: highestArmorPenalty,
     });
-  }, [statBlock, stats.EMP, extraHumanityLoss, includeFreeNeuroport, cyberwareIds, cyberwareMap]);
+  }, [statBlock, stats.EMP, extraHumanityLoss, simulatedCyberware, highestArmorPenalty]);
 
-  const startingEurobucks =
-    method === 'complete_package'
-      ? Math.max(0, budgetValidation.gearRemaining)
-      : TEMPLATE_STARTING_EUROBUCKS;
+  const startingEurobucks = Math.max(0, budgetValidation.gearRemaining);
 
   const isStatsOk = isCreationStatsValid(method, stats);
-  const isSkillsOk = method === 'complete_package' ? skillValidation.isValid : skillValidation.overMaxSkills.length === 0;
-  const isBudgetOk = method === 'complete_package' ? budgetValidation.isValid : true;
+  const isSkillsOk = skillValidation.isValid;
+  const isBudgetOk = budgetValidation.isValid;
   const canSave = Boolean(ready && handle.trim() && isStatsOk && isSkillsOk && isBudgetOk && !saving);
 
-  function applyRoleDefaults(nextRole: RoleName, nextMethod: CreationMethod) {
-    const pkg = cloneRoleLoadout(nextRole);
+  function handleSelectMethod(nextMethod: CreationMethod) {
+    setMethod(nextMethod);
+    if (nextMethod === 'edgerunner') {
+      setStats(rollEdgerunnerStatsForRole(role));
+    } else {
+      // Neutral 62-point starting distribution (all 6s except 2 stats at 7 -> 62 pts)
+      setStats({
+        INT: 6,
+        REF: 7,
+        DEX: 6,
+        TECH: 6,
+        COOL: 6,
+        WILL: 6,
+        LUCK: 6,
+        MOVE: 6,
+        BODY: 7,
+        EMP: 6,
+      });
+    }
+  }
+
+  function handleSelectRole(nextRole: RoleName) {
     setRole(nextRole);
     setLifepath((prev) => {
       const nextRoleFields: Record<string, string> = {};
@@ -260,51 +301,9 @@ export function CreatorPage() {
       }
       return { ...prev, roleFields: nextRoleFields };
     });
-    setStats(nextMethod === 'edgerunner' ? rollEdgerunnerStatsForRole(nextRole) : pkg.stats);
-    setSkills(nextMethod === 'complete_package' ? getBaselineSkills() : pkg.skills);
-    if (nextMethod === 'complete_package') {
-      setWeaponIds([]);
-      setArmorIds(['armor-light-armorjack']);
-      setCyberwareIds([]);
-      setGearIds(['gear-agent']);
-    } else {
-      setWeaponIds(pkg.weaponIds);
-      setArmorIds(pkg.armorIds);
-      setCyberwareIds(pkg.cyberwareIds);
-      setGearIds(pkg.gearIds);
+    if (method === 'edgerunner') {
+      setStats(rollEdgerunnerStatsForRole(nextRole));
     }
-  }
-
-  function handleSelectMethod(nextMethod: CreationMethod) {
-    setMethod(nextMethod);
-    setSelectedPregenId(null);
-    if (nextMethod !== 'pregen') {
-      applyRoleDefaults(role, nextMethod);
-    }
-  }
-
-  function handleSelectRole(nextRole: RoleName) {
-    setSelectedPregenId(null);
-    applyRoleDefaults(nextRole, method);
-  }
-
-  function handleSelectPregen(templateId: string) {
-    const tpl = COMPENDIUM.pregenTemplates.find((t) => t.id === templateId);
-    if (!tpl) return;
-    const pkg = cloneRoleLoadout(tpl.role);
-    setMethod('pregen');
-    setSelectedPregenId(tpl.id);
-    setHandle(tpl.handle);
-    setRealName(tpl.realName);
-    setRole(tpl.role);
-    setStats({ ...tpl.stats });
-    setSkills(pkg.skills);
-    setWeaponIds(pkg.weaponIds);
-    setArmorIds(pkg.armorIds);
-    setCyberwareIds(pkg.cyberwareIds);
-    setGearIds(pkg.gearIds);
-    setIncludeFreeNeuroport(true);
-    setLifepath(createEmptyLifepathState(tpl.role));
   }
 
   function adjustStat(key: StatKey, delta: number) {
@@ -335,6 +334,24 @@ export function CreatorPage() {
     } else {
       setter([...list, id]);
     }
+  }
+
+  function handleToggleCyberware(defId: string) {
+    setCyberwareError(null);
+    if (cyberwareIds.includes(defId)) {
+      setCyberwareIds((prev) => prev.filter((item) => item !== defId));
+      return;
+    }
+    const def = cyberwareMap.get(defId);
+    if (!def) return;
+    const validation = validateCyberwareInstallation(simulatedCyberware, def, {
+      baseBody: stats.BODY,
+    });
+    if (!validation.allowed) {
+      setCyberwareError(validation.reason ?? 'Pré-requisito de Cyberware não atendido.');
+      return;
+    }
+    setCyberwareIds((prev) => [...prev, defId]);
   }
 
   const filteredSkills = useMemo(() => {
@@ -446,7 +463,12 @@ export function CreatorPage() {
             ammoMax: w.magazine,
             ammoType: w.rebuildClass === 'smart' ? 'Improved Smart' : 'Padrão',
             rebuildType: w.rebuildClass ?? ('none' as const),
-            details: { damage: w.damage, rof: w.rof, skillId: w.skillId },
+            details: {
+              damage: w.damage,
+              rof: w.rof,
+              skillId: w.skillId,
+              isExotic: w.category === 'exotic',
+            },
           })),
         ...armorIds
           .map((id) => armorMap.get(id))
@@ -484,10 +506,10 @@ export function CreatorPage() {
             ammoMax: null,
             ammoType: null,
             rebuildType: 'none' as const,
-            details: { cost: g.cost },
+            details: { cost: g.cost, description: g.description },
           })),
         ...fashionIds
-          .map((id) => fashionMap.get(id))
+          .map((id) => gearMap.get(id))
           .filter((f): f is NonNullable<typeof f> => Boolean(f))
           .map((f) => ({
             itemId: f.id,
@@ -503,7 +525,7 @@ export function CreatorPage() {
             ammoMax: null,
             ammoType: null,
             rebuildType: 'none' as const,
-            details: { cost: f.cost },
+            details: { cost: f.cost, description: f.description },
           })),
       ];
 
@@ -528,11 +550,10 @@ export function CreatorPage() {
     <section>
       <div className="page-header">
         <div>
-          <p className="page-eyebrow">{SETTING_INFO.yearLabel}</p>
           <h1 className="page-title">Criador de Personagens</h1>
           <p className="page-subtitle">
-            Monte seu Edgerunner passo a passo escolhendo um dos métodos oficiais ou carregue uma
-            ficha pré-gerada de 2077.
+            Monte seu Edgerunner (Mercenário) passo a passo seguindo todas as regras e restrições
+            oficiais de atributos, perícias, equipamentos e implantes.
           </p>
         </div>
       </div>
@@ -553,7 +574,7 @@ export function CreatorPage() {
       {/* Live Derived Preview Strip */}
       <div className="derived-strip" aria-label="Resumo de atributos derivados">
         <div>
-          <span>HP Máximo</span>
+          <span>Vida Máx. (HP)</span>
           <strong>{derived.maxHp}</strong>
         </div>
         <div>
@@ -561,7 +582,7 @@ export function CreatorPage() {
           <strong>{derived.seriouslyWoundedThreshold}</strong>
         </div>
         <div>
-          <span>Death Save</span>
+          <span>Teste de Morte</span>
           <strong>{derived.deathSave}</strong>
         </div>
         <div>
@@ -575,7 +596,7 @@ export function CreatorPage() {
           <strong>{derived.humanity.effectiveEmp}</strong>
         </div>
         <div>
-          <span>Eurobucks</span>
+          <span>Eurobucks (eb)</span>
           <strong>{startingEurobucks} eb</strong>
         </div>
       </div>
@@ -593,10 +614,11 @@ export function CreatorPage() {
               >
                 <div className="hud-card-header">
                   <span className="hud-card-title">
-                    {card.id === 'streetrat' && <Sparkles size={16} aria-hidden="true" />}
-                    {card.id === 'edgerunner' && <Layers size={16} aria-hidden="true" />}
-                    {card.id === 'complete_package' && <Sliders size={16} aria-hidden="true" />}
-                    {card.id === 'pregen' && <UserCheck size={16} aria-hidden="true" />}
+                    {card.id === 'edgerunner' ? (
+                      <Dices size={16} aria-hidden="true" />
+                    ) : (
+                      <Sliders size={16} aria-hidden="true" />
+                    )}
                     <span>{card.title}</span>
                   </span>
                   <span className="hud-badge">{card.badge}</span>
@@ -606,30 +628,8 @@ export function CreatorPage() {
             ))}
           </div>
 
-          {method === 'pregen' && (
-            <div className="hud-panel">
-              <h2 className="compendium-section-title">Escolha um Edgerunner Pré-Gerado</h2>
-              <div className="hud-grid" style={{ marginTop: '0.85rem' }}>
-                {COMPENDIUM.pregenTemplates.map((tpl) => (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    className={`hud-card method-card${selectedPregenId === tpl.id ? ' selected' : ''}`}
-                    onClick={() => handleSelectPregen(tpl.id)}
-                  >
-                    <div className="hud-card-header">
-                      <span className="hud-card-title">{tpl.handle}</span>
-                      <span className="hud-badge">{tpl.role}</span>
-                    </div>
-                    <p className="hud-card-body">{tpl.summary}</p>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
           <div className="hud-panel form-panel">
-            <h2 className="compendium-section-title">Identidade &amp; Role</h2>
+            <h2 className="compendium-section-title">Identidade &amp; Função (Role)</h2>
             <div className="form-grid">
               <label className="form-field">
                 <span>Handle (Codinome) *</span>
@@ -652,7 +652,7 @@ export function CreatorPage() {
               </label>
 
               <label className="form-field">
-                <span>Role Inicial (Rank 4)</span>
+                <span>Função Inicial — Role (Nível 4)</span>
                 <select value={role} onChange={(e) => handleSelectRole(e.target.value as RoleName)}>
                   {ALL_ROLE_NAMES.map((r) => (
                     <option key={r} value={r}>
@@ -692,8 +692,9 @@ export function CreatorPage() {
               />
               <span>
                 <Cpu size={15} aria-hidden="true" />
-                <strong>Neuroport gratuito na criação</strong> (0 eb · 0 Perda de Humanidade · inclui
-                Neural Link, Holophone, Biomonitor, Virtu, HUD, 2 Shard Sockets e Personal Link)
+                <strong>Neuroport gratuito na criação</strong> (0 eb · 0 Perda de Humanidade ·
+                inclui Neural Link, Holofone, Biomonitor, Virtu, HUD, 2 Soquetes de Chip e Personal
+                Link)
               </span>
             </label>
           </div>
@@ -703,30 +704,26 @@ export function CreatorPage() {
       {/* STEP 2: STATs */}
       {step === 1 && (
         <div className="compendium-stack">
-          <div className="hud-banner">
+          <div className={`hud-banner${!isStatsOk ? ' is-error' : ''}`}>
             <div>
               {method === 'complete_package' ? (
                 <>
-                  <strong>Complete Package:</strong> Distribua exatamente{' '}
+                  <strong>Status Manuais:</strong> Distribua exatamente{' '}
                   <strong>{COMPLETE_PACKAGE_STAT_BUDGET} pontos</strong> entre os 10 atributos (mín.{' '}
                   {CREATION_STAT_MIN}, máx. {CREATION_STAT_MAX}). Restantes:{' '}
                   <strong>{statValidation.remaining}</strong>.
                 </>
-              ) : method === 'edgerunner' ? (
-                <>
-                  <strong>Edgerunner ({role}):</strong> Role os valores na tabela da Role ou ajuste
-                  manualmente entre {CREATION_STAT_MIN} e {CREATION_STAT_MAX}.
-                </>
               ) : (
                 <>
-                  <strong>Template {role}:</strong> Atributos pré-distribuídos ({statValidation.total}{' '}
-                  pontos). Você pode manter como está ou ajustar fino abaixo.
+                  <strong>Rolar Status ({role}):</strong> Role os valores na tabela oficial da sua
+                  Função (1d10) ou ajuste dentro dos limites ({CREATION_STAT_MIN} a{' '}
+                  {CREATION_STAT_MAX}).
                 </>
               )}
             </div>
 
-            <div className="header-actions">
-              {method === 'edgerunner' && (
+            {method === 'edgerunner' && (
+              <div className="header-actions">
                 <button
                   type="button"
                   className="btn-primary"
@@ -735,15 +732,8 @@ export function CreatorPage() {
                   <Dices size={15} aria-hidden="true" />
                   Rolar Todos (1d10)
                 </button>
-              )}
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => setStats({ ...ROLE_STARTER_PACKAGES[role].stats })}
-              >
-                Sugestão da Role
-              </button>
-            </div>
+              </div>
+            )}
           </div>
 
           <div className="stat-stepper-grid">
@@ -761,7 +751,7 @@ export function CreatorPage() {
                         type="button"
                         className="icon-btn"
                         aria-label={`Rolar ${key}`}
-                        title={`Rolar ${key} na tabela da Role`}
+                        title={`Rolar ${key} na tabela da Função`}
                         onClick={() => rollSingleStat(key)}
                       >
                         <Dices size={14} aria-hidden="true" />
@@ -802,30 +792,23 @@ export function CreatorPage() {
       {/* STEP 3: Skills */}
       {step === 2 && (
         <div className="compendium-stack">
-          <div className={`hud-banner${method === 'complete_package' && !skillValidation.isValid ? ' is-error' : ''}`}>
+          <div className={`hud-banner${!skillValidation.isValid ? ' is-error' : ''}`}>
             <div>
               <strong>Orçamento de Perícias:</strong>{' '}
               <strong>
                 {skillValidation.pointsSpent}/{COMPLETE_PACKAGE_SKILL_BUDGET}
               </strong>{' '}
-              pontos gastos (restantes: <strong>{skillValidation.remaining}</strong>). Perícias
-              básicas exigem mín. {CREATION_BASIC_SKILL_MIN}; máx. {CREATION_SKILL_MAX} na criação;
-              perícias <strong>(x2)</strong> custam 2 pontos por nível.
+              pontos gastos (restantes: <strong>{skillValidation.remaining}</strong>). As 13
+              perícias básicas exigem mínimo {CREATION_BASIC_SKILL_MIN}; máximo {CREATION_SKILL_MAX}{' '}
+              na criação; perícias <strong>(x2)</strong> custam 2 pontos por nível.
             </div>
             <div className="header-actions">
               <button
                 type="button"
                 className="btn-secondary"
-                onClick={() => setSkills({ ...ROLE_STARTER_PACKAGES[role].skillLevels })}
-              >
-                Pacote da Role ({role})
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
                 onClick={() => setSkills(getBaselineSkills())}
               >
-                Apenas Básicas
+                Resetar para Básicas
               </button>
             </div>
           </div>
@@ -849,15 +832,11 @@ export function CreatorPage() {
               onChange={(e) => setSkillCategory(e.target.value as SkillCategory | 'all')}
             >
               <option value="all">Todas as categorias</option>
-              <option value="Awareness">Awareness</option>
-              <option value="Body">Body</option>
-              <option value="Control">Control</option>
-              <option value="Education">Education</option>
-              <option value="Fighting">Fighting</option>
-              <option value="Performance">Performance</option>
-              <option value="Ranged Weapon">Ranged Weapon</option>
-              <option value="Social">Social</option>
-              <option value="Technique">Technique</option>
+              {(Object.keys(SKILL_CATEGORY_LABELS) as SkillCategory[]).map((cat) => (
+                <option key={cat} value={cat}>
+                  {SKILL_CATEGORY_LABELS[cat]}
+                </option>
+              ))}
             </select>
 
             <label className="inline-check">
@@ -919,26 +898,22 @@ export function CreatorPage() {
       {/* STEP 4: Gear, Weapons, Armor & Cyberware */}
       {step === 3 && (
         <div className="compendium-stack">
-          {method === 'complete_package' ? (
-            <div className={`hud-banner${!budgetValidation.isValid ? ' is-error' : ''}`}>
-              <div>
-                <strong>Orçamento Equipamentos &amp; Cyberware:</strong>{' '}
-                {budgetValidation.gearSpent.toLocaleString('pt-BR')} /{' '}
-                {COMPLETE_PACKAGE_GEAR_BUDGET.toLocaleString('pt-BR')} eb (restante:{' '}
-                <strong>{budgetValidation.gearRemaining.toLocaleString('pt-BR')} eb</strong>) ·{' '}
-                <strong>Estilo/Fashion:</strong>{' '}
-                {budgetValidation.fashionSpent.toLocaleString('pt-BR')} /{' '}
-                {COMPLETE_PACKAGE_FASHION_BUDGET.toLocaleString('pt-BR')} eb (restante:{' '}
-                <strong>{budgetValidation.fashionRemaining.toLocaleString('pt-BR')} eb</strong>)
-              </div>
+          <div className={`hud-banner${!budgetValidation.isValid ? ' is-error' : ''}`}>
+            <div>
+              <strong>Orçamento Equipamentos &amp; Cyberware:</strong>{' '}
+              {budgetValidation.gearSpent.toLocaleString('pt-BR')} /{' '}
+              {COMPLETE_PACKAGE_GEAR_BUDGET.toLocaleString('pt-BR')} eb (restante:{' '}
+              <strong>{budgetValidation.gearRemaining.toLocaleString('pt-BR')} eb</strong>) ·{' '}
+              <strong>Estilo (Fashion):</strong>{' '}
+              {budgetValidation.fashionSpent.toLocaleString('pt-BR')} /{' '}
+              {COMPLETE_PACKAGE_FASHION_BUDGET.toLocaleString('pt-BR')} eb (restante:{' '}
+              <strong>{budgetValidation.fashionRemaining.toLocaleString('pt-BR')} eb</strong>)
             </div>
-          ) : (
-            <div className="hud-banner">
-              <div>
-                <strong>Pacote Inicial ({role}):</strong> Equipamentos e cromos da Role já
-                selecionados — marque ou desmarque itens abaixo se quiser personalizar.
-              </div>
-              <span className="hud-badge">+{TEMPLATE_STARTING_EUROBUCKS} eb</span>
+          </div>
+
+          {cyberwareError && (
+            <div className="hud-banner is-error" role="alert">
+              <span>{cyberwareError}</span>
             </div>
           )}
 
@@ -1033,12 +1008,18 @@ export function CreatorPage() {
                 .filter((c) => c.name.toLowerCase().includes(gearQuery.trim().toLowerCase()))
                 .map((c) => {
                   const selected = cyberwareIds.includes(c.id);
+                  const check = selected
+                    ? { allowed: true }
+                    : validateCyberwareInstallation(simulatedCyberware, c, {
+                        baseBody: stats.BODY,
+                      });
                   return (
                     <button
                       key={c.id}
                       type="button"
                       className={`hud-card method-card${selected ? ' selected' : ''}`}
-                      onClick={() => toggleSelection(cyberwareIds, setCyberwareIds, c.id)}
+                      disabled={!selected && !check.allowed}
+                      onClick={() => handleToggleCyberware(c.id)}
                     >
                       <div className="hud-card-header">
                         <span className="hud-card-title">{c.name}</span>
@@ -1046,17 +1027,20 @@ export function CreatorPage() {
                       </div>
                       <p className="compendium-tags">
                         <span>
-                          HL {c.humanityLossDice} ({c.humanityLossAverage})
+                          Perda HUM {c.humanityLossDice} ({c.humanityLossAverage})
                         </span>
-                        <span>Max HUM -{c.maxHumanityPenalty}</span>
+                        <span>HUM Máx -{c.maxHumanityPenalty}</span>
                       </p>
                       <p className="compendium-meta">{c.description}</p>
+                      {!selected && !check.allowed && (
+                        <p className="char-role-line">{check.reason}</p>
+                      )}
                     </button>
                   );
                 })}
 
             {gearTab === 'gear' &&
-              COMPENDIUM.gear
+              nonFashionGear
                 .filter((g) => g.name.toLowerCase().includes(gearQuery.trim().toLowerCase()))
                 .map((g) => {
                   const selected = gearIds.includes(g.id);
@@ -1077,25 +1061,25 @@ export function CreatorPage() {
                 })}
 
             {gearTab === 'fashion' &&
-              FASHION_PRESETS.filter((f) =>
-                f.name.toLowerCase().includes(gearQuery.trim().toLowerCase()),
-              ).map((f) => {
-                const selected = fashionIds.includes(f.id);
-                return (
-                  <button
-                    key={f.id}
-                    type="button"
-                    className={`hud-card method-card${selected ? ' selected' : ''}`}
-                    onClick={() => toggleSelection(fashionIds, setFashionIds, f.id)}
-                  >
-                    <div className="hud-card-header">
-                      <span className="hud-card-title">{f.name}</span>
-                      <span className="hud-badge">{f.cost} eb</span>
-                    </div>
-                    <p className="compendium-meta">{f.description}</p>
-                  </button>
-                );
-              })}
+              fashionItems
+                .filter((f) => f.name.toLowerCase().includes(gearQuery.trim().toLowerCase()))
+                .map((f) => {
+                  const selected = fashionIds.includes(f.id);
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      className={`hud-card method-card${selected ? ' selected' : ''}`}
+                      onClick={() => toggleSelection(fashionIds, setFashionIds, f.id)}
+                    >
+                      <div className="hud-card-header">
+                        <span className="hud-card-title">{f.name}</span>
+                        <span className="hud-badge">{f.cost} eb</span>
+                      </div>
+                      <p className="compendium-meta">{f.description}</p>
+                    </button>
+                  );
+                })}
           </div>
         </div>
       )}
@@ -1122,8 +1106,8 @@ export function CreatorPage() {
                   {!handle.trim() && <li>Preencha o Handle (codinome) no Passo 1.</li>}
                   {!isStatsOk && (
                     <li>
-                      Distribua exatamente {COMPLETE_PACKAGE_STAT_BUDGET} pontos de STAT (faltam{' '}
-                      {statValidation.remaining}).
+                      Distribua exatamente {COMPLETE_PACKAGE_STAT_BUDGET} pontos de atributos
+                      (restantes: {statValidation.remaining}).
                     </li>
                   )}
                   {!isSkillsOk && (
@@ -1147,7 +1131,7 @@ export function CreatorPage() {
                   <Shield size={17} aria-hidden="true" />
                   <span>{handle.trim() || 'Sem Codinome'}</span>
                 </h3>
-                <span className="hud-badge">{role} · Rank 4</span>
+                <span className="hud-badge">{role} · Nível 4</span>
               </div>
               <p className="hud-card-body">
                 {realName.trim() ? `Nome real: ${realName.trim()} · ` : ''}
@@ -1197,14 +1181,14 @@ export function CreatorPage() {
                   <span key={id}>{gearMap.get(id)?.name}</span>
                 ))}
                 {fashionIds.map((id) => (
-                  <span key={id}>{fashionMap.get(id)?.name}</span>
+                  <span key={id}>{gearMap.get(id)?.name}</span>
                 ))}
               </p>
             </article>
 
             <article className="hud-card">
               <div className="hud-card-header">
-                <h3 className="hud-card-title">Lifepath &amp; Contatos</h3>
+                <h3 className="hud-card-title">História (Lifepath) &amp; Contatos</h3>
                 <span className="hud-badge">{lifepath.contacts.length} contatos</span>
               </div>
               <p className="compendium-tags">
@@ -1224,7 +1208,7 @@ export function CreatorPage() {
               {Object.values(lifepath.general).every((v) => !v) &&
                 Object.values(lifepath.roleFields).every((v) => !v) && (
                   <p className="compendium-meta">
-                    Lifepath em branco — você pode preenchê-lo no Passo 5 ou depois na ficha.
+                    História em branco — você pode preenchê-la no Passo 5 ou depois na ficha.
                   </p>
                 )}
             </article>

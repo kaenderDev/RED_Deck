@@ -29,6 +29,7 @@ import {
 
 interface CyberwareSheetTabProps {
   cyberware: CharacterCyberwareRecord[];
+  baseBody?: number;
   humanity: HumanityMetrics;
   humanityLog: CharacterHumanityLogRecord[];
   berserkActive: boolean;
@@ -56,6 +57,7 @@ const CATEGORY_LABELS: Record<CyberwareCategory, string> = {
 
 export function CyberwareSheetTab({
   cyberware,
+  baseBody,
   humanity,
   humanityLog,
   berserkActive,
@@ -263,7 +265,7 @@ export function CyberwareSheetTab({
         <article className="hud-panel form-panel" style={{ marginBottom: 0 }}>
           <div className="hud-card-header">
             <h2 className="compendium-section-title">
-              <HeartPulse size={16} aria-hidden="true" /> Terapia &amp; Loss / Gain
+              <HeartPulse size={16} aria-hidden="true" /> Terapia &amp; Perda / Ganho de Humanidade
             </h2>
           </div>
 
@@ -402,7 +404,7 @@ export function CyberwareSheetTab({
 
         <div className="hud-grid">
           {catalogFiltered.map((def) => {
-            const check = validateCyberwareInstallation(cyberware, def);
+            const check = validateCyberwareInstallation(cyberware, def, { baseBody });
             return (
               <article key={def.id} className="hud-card">
                 <div className="hud-card-header">

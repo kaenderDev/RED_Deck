@@ -156,6 +156,10 @@ export function calculateActiveBoosters(
   };
 }
 
+export function getProgramSlotsRequired(programClass: string | null | undefined): number {
+  return programClass === 'Black ICE' ? 2 : 1;
+}
+
 export function calculateCyberdeckSlots(
   entries: CharacterNetrunningRecord[],
   cyberware: CharacterCyberwareRecord[],
@@ -167,10 +171,13 @@ export function calculateCyberdeckSlots(
   const neuroport = getNeuroportDefenseSummary(cyberware);
   const exDiskHardwareSlots = neuroport.exDiskCount;
 
-  const programSlotsUsed = entries.filter((e) => e.entryType === 'program').length;
+  // Core p. 201: Black ICE takes 2 Option Slots on a Cyberdeck; standard programs take 1 slot
+  let programSlotsUsed = 0;
   let hardwareSlotsUsed = 0;
   for (const entry of entries) {
-    if (entry.entryType === 'hardware') {
+    if (entry.entryType === 'program') {
+      programSlotsUsed += getProgramSlotsRequired(entry.tier);
+    } else if (entry.entryType === 'hardware') {
       hardwareSlotsUsed += HARDWARE_MAP.get(entry.itemId)?.slotsRequired ?? 1;
     }
   }
@@ -223,10 +230,11 @@ export function validateAddProgram(
       reason: 'Equipe um Cyberdeck antes de instalar programas.',
     };
   }
-  if (slots.availableDeckSlots < 1) {
+  const required = getProgramSlotsRequired(program.programClass);
+  if (slots.availableDeckSlots < required) {
     return {
       allowed: false,
-      reason: `Sem slots livres no Cyberdeck para instalar ${program.name} (${slots.totalUsedOnDeck}/${slots.deckBaseSlots} usados).`,
+      reason: `Espaços insuficientes no Cyberdeck para instalar ${program.name} (requer ${required} espaço(s), disponível ${slots.availableDeckSlots}).`,
     };
   }
   return { allowed: true };

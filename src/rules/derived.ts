@@ -23,6 +23,7 @@ export type CyberpsychosisState =
   | 'extreme_cyberpsychosis';
 
 export interface CyberwareHumanityInput {
+  itemId?: string;
   category: string;
   isBorgware: boolean;
   isFreeCreation: boolean;
@@ -56,6 +57,8 @@ export interface DerivedCharacterInput {
   cyberware?: CyberwareHumanityInput[];
   maxHumanityModifier?: number;
   deathSavePenalty?: number;
+  /** Highest armor penalty (negative number such as -2 or -4) from equipped heavy armor; applies to REF, DEX, and MOVE. */
+  armorPenalty?: number;
   /** When Berserk Implant is active (2077), Seriously/Mortally Wounded penalties are ignored, but Death Saves still apply. */
   ignoreWoundPenalties?: boolean;
 }
@@ -190,21 +193,23 @@ export function calculateWoundState(params: {
   currentHp: number;
   maxHp: number;
   ignoreWoundPenalties?: boolean;
+  ignoreSeriouslyWoundedOnly?: boolean;
 }): WoundStateMetrics {
   const maxHp = Math.max(1, params.maxHp);
   const currentHp = Math.max(0, params.currentHp);
   const threshold = calculateSeriouslyWoundedThreshold(maxHp);
-  const suppress = Boolean(params.ignoreWoundPenalties);
+  const suppressAll = Boolean(params.ignoreWoundPenalties);
+  const suppressSerious = suppressAll || Boolean(params.ignoreSeriouslyWoundedOnly);
 
   if (currentHp <= 0) {
     return {
       state: 'mortally_wounded',
       label: 'Mortalmente Ferido',
-      checkPenalty: suppress ? 0 : -4,
-      movePenalty: suppress ? 0 : -6,
+      checkPenalty: suppressAll ? 0 : -4,
+      movePenalty: suppressAll ? 0 : -6,
       stabilizationDv: 15,
       requiresDeathSave: true,
-      woundPenaltiesSuppressed: suppress,
+      woundPenaltiesSuppressed: suppressAll,
     };
   }
 
@@ -212,11 +217,11 @@ export function calculateWoundState(params: {
     return {
       state: 'seriously_wounded',
       label: 'Gravemente Ferido',
-      checkPenalty: suppress ? 0 : -2,
+      checkPenalty: suppressSerious ? 0 : -2,
       movePenalty: 0,
       stabilizationDv: 13,
       requiresDeathSave: false,
-      woundPenaltiesSuppressed: suppress,
+      woundPenaltiesSuppressed: suppressSerious,
     };
   }
 
@@ -262,6 +267,32 @@ export function computeCharacterDerived(input: DerivedCharacterInput): DerivedCh
     rawEffective[key] = getEffectiveStat(input.stats[key], 0);
   }
 
+  // Cyberware BODY augmentation (Core pp. 362 & 367):
+  // - Grafted Muscle & Bone Lace: +2 BODY per install (max 10)
+  // - Implanted Linear Frame Sigma: sets BODY to 12
+  // - Implanted Linear Frame Beta: sets BODY to 14
+  const installedCw = (input.cyberware ?? []).filter((c) => c.installed);
+  const graftedCount = installedCw.filter((c) => c.itemId === 'cw-grafted-muscle-bone-lace').length;
+  if (graftedCount > 0) {
+    rawEffective.BODY = Math.min(10, rawEffective.BODY + graftedCount * 2);
+  }
+  if (installedCw.some((c) => c.itemId === 'cw-linear-frame-sigma')) {
+    rawEffective.BODY = Math.max(rawEffective.BODY, 12);
+  }
+  if (installedCw.some((c) => c.itemId === 'cw-linear-frame-beta')) {
+    rawEffective.BODY = Math.max(rawEffective.BODY, 14);
+  }
+
+  const hasPainEditor = installedCw.some((c) => c.itemId === 'cw-pain-editor');
+
+  // Equipped heavy armor penalty applies to REF, DEX, and MOVE (Core p. 96)
+  const armorPenalty = Math.min(0, input.armorPenalty ?? 0);
+  if (armorPenalty < 0) {
+    rawEffective.REF = Math.max(1, rawEffective.REF + armorPenalty);
+    rawEffective.DEX = Math.max(1, rawEffective.DEX + armorPenalty);
+    rawEffective.MOVE = Math.max(1, rawEffective.MOVE + armorPenalty);
+  }
+
   const maxHp = calculateMaxHp(rawEffective.BODY, rawEffective.WILL);
   const clampedHp = Math.max(0, Math.min(input.currentHp, maxHp));
   const seriouslyWoundedThreshold = calculateSeriouslyWoundedThreshold(maxHp);
@@ -271,6 +302,7 @@ export function computeCharacterDerived(input: DerivedCharacterInput): DerivedCh
     currentHp: clampedHp,
     maxHp,
     ignoreWoundPenalties: input.ignoreWoundPenalties,
+    ignoreSeriouslyWoundedOnly: hasPainEditor,
   });
 
   const humanity = calculateHumanityMetrics({

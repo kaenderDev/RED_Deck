@@ -12,7 +12,6 @@ import {
   type WeaponRangeClass,
 } from '@data/index';
 import type { CyberwareCategory, InjuryLocation } from '@db/types';
-import { SETTING_INFO } from '@rules/index';
 
 const RANGE_CLASS_LABELS: Record<WeaponRangeClass, string> = {
   pistol: 'Pistola',
@@ -26,14 +25,14 @@ const RANGE_CLASS_LABELS: Record<WeaponRangeClass, string> = {
 };
 
 const CYBERWARE_CATEGORY_LABELS: Record<CyberwareCategory, string> = {
-  fashionware: 'Fashionware',
-  neuralware: 'Neuralware',
-  cyberoptics: 'Cyberoptics',
-  cyberaudio: 'Cyberaudio',
+  fashionware: 'Fashionware (Estético)',
+  neuralware: 'Neuralware (Neural)',
+  cyberoptics: 'Cyberoptics (Óptica)',
+  cyberaudio: 'Cyberaudio (Áudio)',
   internal: 'Interno',
   external: 'Externo',
-  cyberlimb: 'Cyberlimbs',
-  borgware: 'Borgware',
+  cyberlimb: 'Cyberlimbs (Membros)',
+  borgware: 'Borgware (Pesado)',
 };
 
 const REBUILD_LABELS: Record<'power' | 'smart' | 'tech', string> = {
@@ -184,11 +183,11 @@ export function CompendiumPage() {
     <section>
       <div className="page-header">
         <div>
-          <p className="page-eyebrow">{SETTING_INFO.yearLabel}</p>
           <h1 className="page-title">Compêndio RED</h1>
           <p className="page-subtitle">
-            Consulte rapidamente Roles, perícias, armas Power/Smart/Tech, tabelas de alcance,
-            armaduras, cyberware, Quickhacks, Netrunning e ferimentos críticos.
+            Consulte rapidamente Funções (Roles), perícias, armas Power/Smart/Tech, tabelas de
+            alcance, armaduras, cyberware, Quickhacks, Rede (Netrunning), equipamentos e ferimentos
+            críticos.
           </p>
         </div>
       </div>
@@ -229,15 +228,15 @@ export function CompendiumPage() {
             onChange={(e) => setSkillCategory(e.target.value as SkillCategory | 'all')}
           >
             <option value="all">Todas as categorias</option>
-            <option value="Awareness">Awareness</option>
-            <option value="Body">Body</option>
-            <option value="Control">Control</option>
-            <option value="Education">Education</option>
-            <option value="Fighting">Fighting</option>
+            <option value="Awareness">Consciência (Awareness)</option>
+            <option value="Body">Corpo (Body)</option>
+            <option value="Control">Controle (Control)</option>
+            <option value="Education">Educação (Education)</option>
+            <option value="Fighting">Combate Corpo a Corpo (Fighting)</option>
             <option value="Performance">Performance</option>
-            <option value="Ranged Weapon">Ranged Weapon</option>
+            <option value="Ranged Weapon">Armas à Distância (Ranged)</option>
             <option value="Social">Social</option>
-            <option value="Technique">Technique</option>
+            <option value="Technique">Técnica (Technique)</option>
           </select>
         )}
 

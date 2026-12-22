@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   ArrowLeft,
   Award,
   Backpack,
   BookUser,
+  Camera,
   Check,
   Cpu,
   Crosshair,
@@ -18,6 +19,7 @@ import {
   Sparkles,
   TrendingUp,
   Wifi,
+  X,
   Zap,
 } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
@@ -50,6 +52,7 @@ import {
   canMulticlassRole,
   computeCharacterDerived,
   computeWeapon2077Modifiers,
+  getCyberwareInitiativeBonus,
   getPassiveRoleSkillBonus,
   getReputationTier,
   getRoleUpgradeIpCost,
@@ -94,19 +97,20 @@ type SheetTab =
   | 'lifepath';
 
 const SHEET_TABS: Array<{ id: SheetTab; label: string }> = [
-  { id: 'overview', label: 'STATs & Perícias' },
+  { id: 'overview', label: 'Atributos & Perícias' },
   { id: 'combat', label: 'Combate' },
   { id: 'cyberware', label: 'Cyberware & Humanidade' },
   { id: 'netrunning', label: 'Rede & Quickhacks' },
-  { id: 'roles', label: 'Habilidades de Role' },
+  { id: 'roles', label: 'Habilidades de Função' },
   { id: 'progression', label: 'Evolução & Reputação' },
   { id: 'equipment', label: 'Inventário' },
-  { id: 'lifepath', label: 'Lifepath' },
+  { id: 'lifepath', label: 'História (Lifepath)' },
 ];
 
 export function CharacterSheetPage() {
   const { id } = useParams<{ id: string }>();
   const { store, ready, revision, notifyMutation } = useDatabase();
+  const portraitInputRef = useRef<HTMLInputElement>(null);
 
   const [activeTab, setActiveTab] = useState<SheetTab>('overview');
   const [skillQuery, setSkillQuery] = useState('');
@@ -148,6 +152,19 @@ export function CharacterSheetPage() {
     [character],
   );
 
+  const equippedArmorPenalty = useMemo(() => {
+    if (!character) return 0;
+    const armors = character.items.filter(
+      (i) => i.itemType === 'armor' && i.equipped && !i.details.isShield,
+    );
+    let worst = 0;
+    for (const a of armors) {
+      const pen = typeof a.details.armorPenalty === 'number' ? a.details.armorPenalty : 0;
+      if (pen < worst) worst = pen;
+    }
+    return worst;
+  }, [character]);
+
   const derived = useMemo(() => {
     if (!character) return null;
     const adjustedStats = {
@@ -164,9 +181,10 @@ export function CharacterSheetPage() {
       cyberware: character.cyberware,
       maxHumanityModifier: character.maxHumanityModifier,
       deathSavePenalty: injuryPenalties.baseDeathSavePenalty + deathSaveRollCount,
+      armorPenalty: equippedArmorPenalty,
       ignoreWoundPenalties: berserkActive,
     });
-  }, [character, injuryPenalties, deathSaveRollCount, berserkActive]);
+  }, [character, injuryPenalties, deathSaveRollCount, equippedArmorPenalty, berserkActive]);
 
   const equippedArmorSp = useMemo(() => {
     if (!character) return 0;
@@ -275,8 +293,9 @@ export function CharacterSheetPage() {
   }
 
   function handleRollInitiative() {
-    if (!derived) return;
-    const initMod = soloBonuses?.initiative ?? 0;
+    if (!character || !derived) return;
+    const initMod =
+      (soloBonuses?.initiative ?? 0) + getCyberwareInitiativeBonus(character.cyberware);
     const result = rollInterlockCheck({
       label: 'Iniciativa',
       statValue: derived.effectiveStats.REF,
@@ -285,6 +304,28 @@ export function CharacterSheetPage() {
       ignoreFumbles: Boolean(soloBonuses?.ignoreFumbles),
     });
     pushRoll(result);
+  }
+
+  async function handlePortraitFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !character) return;
+    if (!file.type.startsWith('image/')) {
+      setFeedback({ kind: 'error', text: 'Selecione um arquivo de imagem válido (PNG, JPG ou WebP).' });
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setFeedback({ kind: 'error', text: 'A imagem deve ter no máximo 4 MB.' });
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        void patchCharacter({ portraitUrl: reader.result }, 'Foto de perfil atualizada.');
+      }
+    };
+    reader.readAsDataURL(file);
   }
 
   function handleRollFacedown() {
@@ -1088,8 +1129,42 @@ export function CharacterSheetPage() {
       {/* Sticky Character Header */}
       <header className="sheet-header">
         <div className="sheet-identity">
-          <div className="sheet-avatar" aria-hidden="true">
-            {character.handle.slice(0, 2).toUpperCase()}
+          <div className="sheet-avatar-wrap">
+            <button
+              type="button"
+              className="sheet-avatar sheet-avatar-btn"
+              title="Clique para adicionar ou alterar a foto de perfil"
+              aria-label="Alterar foto de perfil"
+              onClick={() => portraitInputRef.current?.click()}
+            >
+              {character.portraitUrl ? (
+                <img src={character.portraitUrl} alt={`Foto de ${character.handle}`} />
+              ) : (
+                <span>{character.handle.slice(0, 2).toUpperCase()}</span>
+              )}
+              <span className="sheet-avatar-overlay" aria-hidden="true">
+                <Camera size={16} />
+              </span>
+            </button>
+            {character.portraitUrl && (
+              <button
+                type="button"
+                className="sheet-avatar-remove"
+                title="Remover foto de perfil"
+                aria-label="Remover foto de perfil"
+                onClick={() => void patchCharacter({ portraitUrl: '' }, 'Foto de perfil removida.')}
+              >
+                <X size={11} aria-hidden="true" />
+              </button>
+            )}
+            <input
+              ref={portraitInputRef}
+              type="file"
+              accept="image/*"
+              hidden
+              aria-label="Enviar foto de perfil"
+              onChange={handlePortraitFileChange}
+            />
           </div>
           <div>
             <div className="sheet-name-row">
@@ -1484,6 +1559,7 @@ export function CharacterSheetPage() {
       {activeTab === 'cyberware' && (
         <CyberwareSheetTab
           cyberware={character.cyberware}
+          baseBody={character.stats.BODY.baseValue}
           humanity={derived.humanity}
           humanityLog={character.humanityLog}
           berserkActive={berserkActive}

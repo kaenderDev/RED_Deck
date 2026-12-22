@@ -161,9 +161,9 @@ describe('Netrunning & 2077 Quickhacking Rules Engine', () => {
     expect(overview.directConnectionNetActions).toBe(5);
     expect(overview.boosters.breach).toBe(2);
     expect(overview.boosters.hasKrashBarrier).toBe(true);
-    // Hardware (2 slots) fits inside 2 Ex-Disks, so main deck only uses 2 slots for programs!
-    expect(overview.slots.totalUsedOnDeck).toBe(2);
-    expect(overview.slots.availableDeckSlots).toBe(5);
+    // Hardware (2 slots) fits inside 2 Ex-Disks; main deck uses 1 (Worm) + 2 (Black ICE Hellhound) = 3 slots!
+    expect(overview.slots.totalUsedOnDeck).toBe(3);
+    expect(overview.slots.availableDeckSlots).toBe(4);
 
     // Architecture: 2 Passwalls (DV8) + 1 Black ICE (Hellhound) + Control Node (DV10) = 4 floors
     expect(overview.neuroportArchitecture).toHaveLength(4);

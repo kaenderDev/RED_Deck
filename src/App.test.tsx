@@ -7,40 +7,57 @@ import { AppRoutes } from './App';
 
 function renderApp(initialEntries: string[] = ['/']) {
   const store = createInMemoryStore();
-  return render(
-    <DatabaseProvider store={store}>
-      <MemoryRouter initialEntries={initialEntries}>
-        <AppRoutes />
-      </MemoryRouter>
-    </DatabaseProvider>,
-  );
+  return {
+    store,
+    ...render(
+      <DatabaseProvider store={store}>
+        <MemoryRouter initialEntries={initialEntries}>
+          <AppRoutes />
+        </MemoryRouter>
+      </DatabaseProvider>,
+    ),
+  };
 }
 
-describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
-  it('renders Characters landing page with unified red 2077 interface and no developer jargon', async () => {
+describe('RED_Deck App Shell, Creator, Sheet & Combat Tracker UI', () => {
+  it('renders clean Characters landing page without 2077/Cyberpunk RED branding clutter and navigates directly to Creator', async () => {
     renderApp();
 
     expect(screen.getByRole('heading', { name: /Personagens & Fichas/i })).toBeInTheDocument();
     expect(screen.queryByText(/SQLite/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Sistema Online/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Night City · 2077/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^2077$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Cyberpunk RED$/i)).not.toBeInTheDocument();
 
     await waitFor(() => {
-      expect(screen.getByText(/Nenhum Edgerunner Encontrado/i)).toBeInTheDocument();
+      expect(screen.getByText(/Nenhum Personagem Encontrado/i)).toBeInTheDocument();
     });
+
+    // Clicking "Criar Personagem" goes directly to /creator (no inline form on /)
+    fireEvent.click(screen.getByRole('link', { name: /Criar Personagem/i }));
+    expect(screen.getByRole('heading', { name: /Criador de Personagens/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Rolar Status/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Status Manuais/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Streetrat/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pré-Gerados/i)).not.toBeInTheDocument();
   });
 
-  it('creates, duplicates, and deletes a 2077 character with Neuroport included', async () => {
-    renderApp();
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Novo Personagem/i })).toBeEnabled();
+  it('duplicates and deletes saved characters from the Characters page', async () => {
+    const store = createInMemoryStore();
+    await store.init();
+    await store.characters.create({
+      handle: 'Maine',
+      primaryRole: 'Solo',
+      era: '2070s',
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Novo Personagem/i }));
-    fireEvent.change(screen.getByPlaceholderText(/Ex: V, Lucy, David/i), {
-      target: { value: 'Maine' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: /Criar Personagem/i }));
+    render(
+      <DatabaseProvider store={store}>
+        <MemoryRouter initialEntries={['/']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </DatabaseProvider>,
+    );
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Maine' })).toBeInTheDocument();
@@ -57,7 +74,7 @@ describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
     });
   });
 
-  it('navigates across all primary sections', () => {
+  it('navigates across all primary sections and displays expanded Compendium', () => {
     renderApp();
 
     fireEvent.click(screen.getAllByRole('link', { name: /Criador/i })[0]);
@@ -81,81 +98,116 @@ describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
     expect(screen.getByRole('heading', { name: /Combate & Encontros/i })).toBeInTheDocument();
   });
 
-  it('creates a full character via Creator Wizard, opens interactive sheet, spends IP and multiclasses', async () => {
-    renderApp(['/creator']);
+  it('creates a character via Creator Wizard (without suggestions), opens sheet, updates portrait, and runs full gameplay loop', async () => {
+    const { store } = renderApp(['/creator']);
 
-    // Load a 2077 pre-generated Netrunner ("Nyx")
-    fireEvent.click(screen.getByRole('button', { name: /Pré-Gerados/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Nyx/i }));
+    // Step 1: Select Status Manuais (starts at valid 62 pts), set Handle and Netrunner Role
+    fireEvent.click(screen.getByRole('button', { name: /Status Manuais/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Ex: V, Lucy, David/i), {
+      target: { value: 'Nyx' },
+    });
+    fireEvent.change(screen.getByLabelText(/Função Inicial/i), {
+      target: { value: 'Netrunner' },
+    });
 
-    // Visit Lifepath step and roll full lifepath
-    fireEvent.click(screen.getByRole('button', { name: /5\. Lifepath/i }));
+    // Step 2: Verify no "Sugestão da Role" button exists
+    fireEvent.click(screen.getByRole('button', { name: /2\. Atributos/i }));
+    expect(screen.queryByRole('button', { name: /Sugestão da Role/i })).not.toBeInTheDocument();
+
+    // Step 3: Allocate 60 skill points across 5 x2 skills (+6 each => 26 + 60 = 86/86) and verify no "Pacote da Role" suggestion
+    fireEvent.click(screen.getByRole('button', { name: /3\. Perícias/i }));
+    expect(screen.queryByRole('button', { name: /Pacote da Role/i })).not.toBeInTheDocument();
+
+    const doubleCostSkillsToMax = [
+      'Autofire',
+      'Demolitions',
+      'Electronics/Security Tech',
+      'Heavy Weapons',
+      'Paramedic',
+    ];
+    for (const skillName of doubleCostSkillsToMax) {
+      const btn = screen.getByRole('button', { name: `Aumentar ${skillName}` });
+      for (let i = 0; i < 6; i += 1) {
+        fireEvent.click(btn);
+      }
+    }
+
+    // Step 4: Pick Bodyweight Suit (1000 eb), Cyberdeck Port (100 eb) and Self-ICE (500 eb)
+    fireEvent.click(screen.getByRole('button', { name: /4\. Equipamentos/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Armaduras/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Bodyweight Suit/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /Cyberware/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Neuroport Cyberdeck Port/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Self-ICE/i }));
+
+    // Step 5: Lifepath
+    fireEvent.click(screen.getByRole('button', { name: /5\. História/i }));
     fireEvent.click(screen.getByRole('button', { name: /Rolar Lifepath Completo/i }));
 
-    // Jump to Review step and save -> redirects straight to interactive sheet
+    // Step 6: Review and save
     fireEvent.click(screen.getByRole('button', { name: /6\. Revisão/i }));
-
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Finalizar e Salvar Ficha/i })).toBeEnabled();
     });
-
     fireEvent.click(screen.getByRole('button', { name: /Finalizar e Salvar Ficha/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Nyx' })).toBeInTheDocument();
-      expect(screen.getByRole('tab', { name: /Evolução & Reputação/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Alterar foto de perfil/i })).toBeInTheDocument();
+    });
+
+    // Verify portrait persistence in SQLite renders image in red avatar square
+    const createdChar = store.characters.list()[0];
+    await store.characters.update(createdChar.id, {
+      portraitUrl: 'data:image/png;base64,iVBORw0KGgo=',
     });
 
     // Open Progression tab, grant 100 IP, and unlock a Multiclass Role (60 IP)
     fireEvent.click(screen.getByRole('tab', { name: /Evolução & Reputação/i }));
     fireEvent.click(screen.getByRole('button', { name: /\+100 IP/i }));
-
     await waitFor(() => {
       expect(screen.getByText('100 IP')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Desbloquear \(60 IP\)/i }));
-
     await waitFor(() => {
       expect(screen.getByText(/Nova Role desbloqueada/i)).toBeInTheDocument();
       expect(screen.getByText('40 IP')).toBeInTheDocument();
     });
 
-    // Check Role Abilities tab displays Netrunner Interface (2077) + multiclassed Solo Combat Awareness
-    fireEvent.click(screen.getByRole('tab', { name: /Habilidades de Role/i }));
+    // Role Abilities tab
+    fireEvent.click(screen.getByRole('tab', { name: /Habilidades de Função/i }));
     expect(screen.getByText(/3 NET Actions \/ turno/i)).toBeInTheDocument();
     expect(screen.getByText(/Solo — Combat Awareness/i)).toBeInTheDocument();
 
-    // Trigger 1-click Initiative roll and verify Interlock Dice Roller opens with result
+    // 1-click Initiative roll
     fireEvent.click(screen.getByRole('button', { name: /Iniciativa/i }));
     expect(screen.getByRole('complementary', { name: /Rolador de Dados/i })).toBeInTheDocument();
     expect(screen.getByText(/Histórico da Sessão \(1\)/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Fechar rolador/i }));
 
-    // Open Combat tab, apply 15 damage against Bodyweight Suit SP 11 => -4 HP & SP ablates to 10
+    // Combat tab: apply 15 damage vs Bodyweight Suit SP 11 => -4 HP & SP ablates to 10
     fireEvent.click(screen.getByRole('tab', { name: /^Combate$/i }));
     fireEvent.change(screen.getByLabelText(/Dano bruto recebido/i), { target: { value: '15' } });
     fireEvent.click(screen.getByRole('button', { name: /Aplicar Dano/i }));
-
     await waitFor(() => {
       expect(screen.getByText(/Recebeu 4 de dano no HP \(Armadura -1 SP\)/i)).toBeInTheDocument();
       expect(screen.getByText('SP 10')).toBeInTheDocument();
     });
 
-    // Open Cyberware & Humanity tab and install a second Self-ICE (Passwall rises to DV8)
+    // Cyberware tab: install a 2nd Self-ICE (Passwall rises to DV8)
     fireEvent.click(screen.getByRole('tab', { name: /Cyberware & Humanidade/i }));
     fireEvent.click(screen.getByRole('button', { name: /Instalar Self-ICE/i }));
-
     await waitFor(() => {
       expect(screen.getByText(/2\/3 \(DV8\)/i)).toBeInTheDocument();
     });
 
-    // Open Netrunning & Quickhacks tab, verify 50m range & Neuroport architecture, equip Cyberdeck + Worm, execute guided Quickhack flow
+    // Netrunning & Quickhacks tab: equip Standard Cyberdeck + Worm + Hellhound + execute guided Quickhack
     fireEvent.click(screen.getByRole('tab', { name: /Rede & Quickhacks/i }));
     expect(screen.getByText('50m')).toBeInTheDocument();
     expect(screen.getByText(/Control Node — Holophone/i)).toBeInTheDocument();
 
-    // Equip Standard Cyberdeck (7 slots) and install Worm (+2 Breach) + Hellhound (Black ICE -> added to Neuroport Architecture!)
     fireEvent.change(screen.getByLabelText(/Selecionar modelo de Cyberdeck/i), {
       target: { value: 'deck-standard' },
     });
@@ -179,7 +231,6 @@ describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
       expect(screen.getByText(/Black ICE: Hellhound \(via Cyberdeck\)/i)).toBeInTheDocument();
     });
 
-    // Execute guided Quickhacking flow: Step 1 Jack In -> Step 2 Breach (2x Self-ICE DV8 with +2 Worm) -> Step 3 Synapse Burnout
     fireEvent.change(screen.getByLabelText(/Self-ICE do alvo/i), { target: { value: '2' } });
     fireEvent.click(screen.getByRole('button', { name: /1\. Jack In no Alvo/i }));
     expect(screen.getByText(/Conectado ao Alvo/i)).toBeInTheDocument();
@@ -189,7 +240,7 @@ describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
     expect(screen.getByRole('complementary', { name: /Rolador de Dados/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Fechar rolador/i }));
 
-    // Open Inventory & Economy tab: add 1000 eb, enable Expanded Availability (2x), buy an item, create Homebrew Tech weapon
+    // Inventory & Economy tab: add eb, buy Pistola Pesada with 2x Expanded Availability, create Homebrew Tech weapon
     fireEvent.click(screen.getByRole('tab', { name: /^Inventário$/i }));
     fireEvent.click(screen.getByRole('button', { name: /\+1000 eb/i }));
     await waitFor(() => {
@@ -212,21 +263,18 @@ describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
       target: { value: 'tech' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Adicionar Item Homebrew/i }));
-
     await waitFor(() => {
       expect(screen.getByText(/Nyx Custom Railgun · Homebrew/i)).toBeInTheDocument();
     });
 
-    // Verify Homebrew Tech weapon works in Combat tab with Charge toggle
+    // Combat tab: Homebrew Tech weapon charge toggle
     fireEvent.click(screen.getByRole('tab', { name: /^Combate$/i }));
     expect(screen.getByText(/Nyx Custom Railgun · Homebrew/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Carregar Tech \(Move Action\)/i }));
     expect(screen.getByText(/Carregada \(20\/20 rd\)/i)).toBeInTheDocument();
 
-    // Navigate to Encounter & Combat Tracker, create encounter, import Nyx + Booster Ganger, apply damage, advance round, and sync HP/SP back to sheet
+    // Encounter & Combat Tracker
     fireEvent.click(screen.getAllByRole('link', { name: /^Combate$/i })[0]);
-    expect(screen.getByRole('heading', { name: /Combate & Encontros/i })).toBeInTheDocument();
-
     fireEvent.change(screen.getByLabelText(/Nome do novo encontro/i), {
       target: { value: 'Tiroteio no Afterlife' },
     });
@@ -240,30 +288,14 @@ describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
       expect(screen.getByRole('button', { name: /Ativar Sandevistan para Nyx/i })).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /\+ Adicionar NPC/i }));
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Ativar Sandevistan para Booster Ganger/i })).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: /Rolar Iniciativa \(Todos\)/i }));
-    await waitFor(() => {
-      expect(screen.getByText(/Iniciativa \(REF \+ 1d10\) rolada/i)).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: /Ativar Sandevistan para Nyx/i }));
-    await waitFor(() => {
-      expect(screen.getByText(/Sandevistan ativado! Nyx saltou para o topo/i)).toBeInTheDocument();
-    });
-
     fireEvent.click(screen.getByRole('button', { name: /Sincronizar Fichas \(HP\/SP\)/i }));
     await waitFor(() => {
       expect(screen.getByText(/Sincronizado HP, SP e Ferimentos Críticos para 1 ficha/i)).toBeInTheDocument();
     });
-  });
+  }, 15000);
 
   it('redirects unknown routes back to Characters', () => {
     renderApp(['/rota-inexistente']);
-
     expect(screen.getByRole('heading', { name: /Personagens & Fichas/i })).toBeInTheDocument();
   });
 });

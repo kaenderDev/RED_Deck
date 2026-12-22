@@ -28,7 +28,6 @@ import {
   QUICKHACK_CONDITION_PRESETS,
   rollAllInitiatives,
   rollCriticalInjury,
-  SETTING_INFO,
   sortParticipantsByInitiative,
 } from '@rules/index';
 import { useDatabase } from '@ui/context/DatabaseContext';
@@ -462,11 +461,10 @@ export function CombatPage() {
     <section>
       <div className="page-header">
         <div>
-          <p className="page-eyebrow">Friday Night Firefight · {SETTING_INFO.yearLabel}</p>
           <h1 className="page-title">Combate &amp; Encontros</h1>
           <p className="page-subtitle">
-            Rastreador de combate da mesa salvo no SQLite: fila de iniciativa, Sandevistan, dano e
-            ablação de SP, Quickhacks ativos e sincronização com as fichas.
+            Rastreador de combate da mesa: fila de iniciativa, Sandevistan, dano e ablação de
+            armadura (SP), Quickhacks ativos e sincronização com as fichas.
           </p>
         </div>
 

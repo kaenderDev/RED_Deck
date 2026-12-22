@@ -1,6 +1,5 @@
 import { BookOpen, Crosshair, UserPlus, Users } from 'lucide-react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
-import { SETTING_INFO } from '@rules/index';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Personagens', icon: Users, end: true },
@@ -21,11 +20,8 @@ export function AppShell() {
             <span className="brand-name">
               RED<span>_Deck</span>
             </span>
-            <span className="brand-sub">{SETTING_INFO.yearLabel}</span>
           </span>
         </Link>
-
-        <span className="header-setting-tag">2077</span>
       </header>
 
       <div className="app-body">
@@ -43,11 +39,6 @@ export function AppShell() {
               </NavLink>
             ))}
           </nav>
-
-          <div className="sidebar-footer">
-            <span className="sidebar-footer-title">Cyberpunk RED</span>
-            <span className="sidebar-footer-sub">{SETTING_INFO.yearLabel}</span>
-          </div>
         </aside>
 
         <main className="app-main">

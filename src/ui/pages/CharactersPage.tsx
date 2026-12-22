@@ -12,8 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { ALL_ROLE_NAMES, type RoleName } from '@db/index';
-import { calculateWoundState, SETTING_INFO } from '@rules/index';
+import { calculateWoundState } from '@rules/index';
 import { useDatabase } from '@ui/context/DatabaseContext';
 import { downloadCharacterJson } from '@ui/utils/printCharacterPdf';
 
@@ -26,11 +25,6 @@ export function CharactersPage() {
 
   const [search, setSearch] = useState('');
   const [campaignFilter, setCampaignFilter] = useState<string>('all');
-
-  const [showCreateForm, setShowCreateForm] = useState(false);
-  const [newHandle, setNewHandle] = useState('');
-  const [newRole, setNewRole] = useState<RoleName>('Solo');
-  const [newCampaignId, setNewCampaignId] = useState<string>('');
 
   const [showFolderForm, setShowFolderForm] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
@@ -58,31 +52,6 @@ export function CharactersPage() {
     }
     return map;
   }, [campaigns]);
-
-  async function handleCreateCharacter(event: FormEvent) {
-    event.preventDefault();
-    setFeedback(null);
-    try {
-      const created = await store.characters.create({
-        handle: newHandle,
-        primaryRole: newRole,
-        era: '2070s',
-        campaignId: newCampaignId || null,
-      });
-      setNewHandle('');
-      setShowCreateForm(false);
-      notifyMutation();
-      setFeedback({
-        kind: 'info',
-        text: `Personagem "${created.handle}" criado.`,
-      });
-    } catch (err) {
-      setFeedback({
-        kind: 'error',
-        text: err instanceof Error ? err.message : 'Não foi possível criar o personagem.',
-      });
-    }
-  }
 
   async function handleCreateFolder(event: FormEvent) {
     event.preventDefault();
@@ -193,11 +162,10 @@ export function CharactersPage() {
     <section>
       <div className="page-header">
         <div>
-          <p className="page-eyebrow">{SETTING_INFO.subtitle}</p>
           <h1 className="page-title">Personagens &amp; Fichas</h1>
           <p className="page-subtitle">
-            Gerencie seus Edgerunners, organize campanhas em pastas e faça backup dos dados da sua
-            mesa.
+            Gerencie seus Edgerunners (Mercenários), organize campanhas em pastas e faça backup dos
+            dados da sua mesa.
           </p>
         </div>
 
@@ -206,27 +174,16 @@ export function CharactersPage() {
             type="button"
             className="btn-secondary"
             disabled={!ready}
-            onClick={() => {
-              setShowFolderForm((v) => !v);
-              setShowCreateForm(false);
-            }}
+            onClick={() => setShowFolderForm((v) => !v)}
           >
             <FolderPlus size={15} aria-hidden="true" />
             Nova Pasta
           </button>
 
-          <button
-            type="button"
-            className="btn-primary"
-            disabled={!ready}
-            onClick={() => {
-              setShowCreateForm((v) => !v);
-              setShowFolderForm(false);
-            }}
-          >
+          <Link to="/creator" className="btn-primary">
             <Plus size={16} aria-hidden="true" />
-            Novo Personagem
-          </button>
+            Criar Personagem
+          </Link>
         </div>
       </div>
 
@@ -237,64 +194,6 @@ export function CharactersPage() {
         >
           <span>{error ?? feedback?.text}</span>
         </div>
-      )}
-
-      {showCreateForm && (
-        <form className="hud-panel form-panel" onSubmit={handleCreateCharacter}>
-          <div className="hud-card-header">
-            <h2 className="hud-card-title">Novo Edgerunner</h2>
-            <span className="hud-badge">Neuroport Incluso</span>
-          </div>
-
-          <div className="form-grid">
-            <label className="form-field">
-              <span>Handle (Codinome)</span>
-              <input
-                type="text"
-                required
-                placeholder="Ex: V, Lucy, David..."
-                value={newHandle}
-                onChange={(e) => setNewHandle(e.target.value)}
-              />
-            </label>
-
-            <label className="form-field">
-              <span>Role Inicial (Rank 4)</span>
-              <select value={newRole} onChange={(e) => setNewRole(e.target.value as RoleName)}>
-                {ALL_ROLE_NAMES.map((role) => (
-                  <option key={role} value={role}>
-                    {role}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="form-field">
-              <span>Pasta / Campanha</span>
-              <select value={newCampaignId} onChange={(e) => setNewCampaignId(e.target.value)}>
-                <option value="">Sem pasta</option>
-                {campaigns.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          <div className="form-actions">
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => setShowCreateForm(false)}
-            >
-              Cancelar
-            </button>
-            <button type="submit" className="btn-primary">
-              Criar Personagem
-            </button>
-          </div>
-        </form>
       )}
 
       {showFolderForm && (
@@ -337,7 +236,7 @@ export function CharactersPage() {
           <input
             type="search"
             aria-label="Buscar personagens"
-            placeholder="Buscar por handle ou role..."
+            placeholder="Buscar por Handle (codinome) ou Função..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -446,9 +345,9 @@ export function CharactersPage() {
       ) : characters.length === 0 ? (
         <div className="hud-card empty-state">
           <Users size={26} aria-hidden="true" />
-          <h3>Nenhum Edgerunner Encontrado</h3>
+          <h3>Nenhum Personagem Encontrado</h3>
           <p className="hud-card-body">
-            Clique em <strong>Novo Personagem</strong> para criar sua primeira ficha ou importe um
+            Clique em <strong>Criar Personagem</strong> para montar sua primeira ficha ou importe um
             backup da sua mesa.
           </p>
         </div>
@@ -462,18 +361,27 @@ export function CharactersPage() {
             return (
               <article key={char.id} className="hud-card character-card">
                 <div className="hud-card-header">
-                  <div>
-                    <h3 className="hud-card-title">
-                      <Link to={`/character/${char.id}`} className="char-title-link">
-                        {char.handle}
-                      </Link>
-                    </h3>
-                    <p className="char-role-line">
-                      {char.primaryRole} · Rank {char.primaryRoleRank}
-                      {char.campaignId && campaignNameMap.has(char.campaignId)
-                        ? ` · ${campaignNameMap.get(char.campaignId)}`
-                        : ''}
-                    </p>
+                  <div className="char-card-identity">
+                    <div className="char-card-avatar" aria-hidden="true">
+                      {char.portraitUrl ? (
+                        <img src={char.portraitUrl} alt={char.handle} />
+                      ) : (
+                        char.handle.slice(0, 2).toUpperCase()
+                      )}
+                    </div>
+                    <div>
+                      <h3 className="hud-card-title">
+                        <Link to={`/character/${char.id}`} className="char-title-link">
+                          {char.handle}
+                        </Link>
+                      </h3>
+                      <p className="char-role-line">
+                        {char.primaryRole} · Nível {char.primaryRoleRank}
+                        {char.campaignId && campaignNameMap.has(char.campaignId)
+                          ? ` · ${campaignNameMap.get(char.campaignId)}`
+                          : ''}
+                      </p>
+                    </div>
                   </div>
                   <span className="hud-badge">
                     {wound.state === 'uninjured' || wound.state === 'lightly_wounded'
@@ -484,21 +392,21 @@ export function CharactersPage() {
 
                 <div className="char-metrics">
                   <div>
-                    <span>HP</span>
+                    <span>Vida (HP)</span>
                     <strong>
                       {char.currentHp}/{char.maxHp}
                     </strong>
                   </div>
                   <div>
-                    <span>HUM</span>
+                    <span>Humanidade</span>
                     <strong>{char.currentHumanity}</strong>
                   </div>
                   <div>
-                    <span>LUCK</span>
+                    <span>Sorte</span>
                     <strong>{char.currentLuck}</strong>
                   </div>
                   <div>
-                    <span>EB</span>
+                    <span>Eurobucks (eb)</span>
                     <strong>{char.eurobucks}</strong>
                   </div>
                 </div>

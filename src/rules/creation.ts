@@ -2,7 +2,7 @@ import { COMPENDIUM } from '@data/index';
 import type { RoleName } from '@db/types';
 import { STAT_KEYS, validateCompletePackageStats, type StatKey } from './stats';
 
-export type CreationMethod = 'streetrat' | 'edgerunner' | 'complete_package' | 'pregen';
+export type CreationMethod = 'edgerunner' | 'complete_package';
 
 export const COMPLETE_PACKAGE_SKILL_BUDGET = 86;
 export const CREATION_SKILL_MAX = 6;
@@ -499,6 +499,6 @@ export function isCreationStatsValid(method: CreationMethod, stats: Record<StatK
   if (method === 'complete_package') {
     return validateCompletePackageStats(stats).isValid;
   }
-  // Streetrat, Edgerunner (rolled), and Pregen only require legal stat bounds 2..8
+  // Rolar Status (Edgerunner table) requires legal stat bounds 2..8
   return STAT_KEYS.every((k) => Number.isInteger(stats[k]) && stats[k] >= 2 && stats[k] <= 8);
 }

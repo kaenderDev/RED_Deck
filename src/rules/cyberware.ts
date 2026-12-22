@@ -20,6 +20,23 @@ const SPEEDWARE_IDS = new Set([
   'cemk-experimental-sandevistan',
 ]);
 
+const CHIPWARE_IDS = new Set([
+  'cw-pain-editor',
+  'cw-olfactory-boost',
+  'cw-tactile-boost',
+  'cw-skill-chip',
+]);
+
+const TWO_CYBERLEG_REQUIRED_IDS = new Set([
+  'cw-jump-booster',
+  'cw-skate-foot',
+  'cw-grip-foot',
+]);
+
+const ONE_CYBERLEG_REQUIRED_IDS = new Set(['cw-talon-foot']);
+
+const SUBDERMAL_ARMOR_IDS = new Set(['cw-skinweave', 'cw-subdermal-armor']);
+
 function rollD6(rng: () => number): number {
   return Math.min(6, Math.max(1, Math.floor(rng() * 6) + 1));
 }
@@ -75,11 +92,19 @@ export function getCyberwareSlotPools(installed: CharacterCyberwareRecord[]): Sl
         c.category === 'neuralware' ||
         c.itemId === 'cemk-experimental-sandevistan',
     ),
-    calc('cyberoptics', 'Cyberoptics', (c) => c.category === 'cyberoptics'),
-    calc('cyberaudio', 'Cyberaudio', (c) => c.category === 'cyberaudio'),
+    calc(
+      'cyberoptics',
+      'Cyberoptics (Óptica)',
+      (c) => c.category === 'cyberoptics' || c.itemId === 'cw-multioptic-mount',
+    ),
+    calc(
+      'cyberaudio',
+      'Cyberaudio (Áudio)',
+      (c) => c.category === 'cyberaudio' || c.itemId === 'cw-sensory-array',
+    ),
     calc(
       'cyberlimb',
-      'Cyberlimbs',
+      'Cyberlimbs (Membros)',
       (c) =>
         c.category === 'cyberlimb' ||
         c.itemId === 'cemk-projectile-launch-system',
@@ -103,6 +128,7 @@ function getTargetSlotPool(def: CyberwareDefinition): SlotPoolStatus['pool'] | n
 export function validateCyberwareInstallation(
   installed: CharacterCyberwareRecord[],
   candidate: CyberwareDefinition,
+  options?: { baseBody?: number },
 ): CyberwareInstallValidation {
   const active = installed.filter((c) => c.installed);
   const hasNeuroportOrLink = active.some(
@@ -118,7 +144,7 @@ export function validateCyberwareInstallation(
   ) {
     return {
       allowed: false,
-      reason: 'Em 2077, é obrigatório ter um Neuroport instalado antes de instalar este cyberware.',
+      reason: 'É obrigatório ter um Neuroport ou Neural Link instalado antes deste implante.',
     };
   }
 
@@ -134,7 +160,7 @@ export function validateCyberwareInstallation(
   ) {
     return {
       allowed: false,
-      reason: 'Apenas 1 Neuroport Cyberdeck Port pode ser instalado.',
+      reason: 'Apenas 1 Porta de Cyberdeck do Neuroport pode ser instalada.',
     };
   }
 
@@ -145,7 +171,7 @@ export function validateCyberwareInstallation(
   ) {
     return {
       allowed: false,
-      reason: 'Ex-Disk requer um Neuroport Cyberdeck Port instalado.',
+      reason: 'Ex-Disk requer uma Porta de Cyberdeck do Neuroport instalada.',
     };
   }
 
@@ -155,7 +181,7 @@ export function validateCyberwareInstallation(
     if (selfIceCount >= 3) {
       return {
         allowed: false,
-        reason: 'Limite máximo atingido: você pode instalar no máximo 3× Self-ICE.',
+        reason: 'Limite máximo atingido: no máximo 3× Self-ICE podem ser instalados.',
       };
     }
   }
@@ -165,6 +191,94 @@ export function validateCyberwareInstallation(
     return {
       allowed: false,
       reason: 'Apenas 1 peça de Speedware pode ser instalada por vez.',
+    };
+  }
+
+  // Chipware requires Chipware Socket (or Neuroport Shard Sockets in 2077)
+  if (CHIPWARE_IDS.has(candidate.id)) {
+    const hasSocket = active.some(
+      (c) => c.itemId === 'cw-chipware-socket' || c.itemId === 'cemk-neuroport',
+    );
+    if (!hasSocket) {
+      return {
+        allowed: false,
+        reason: 'Chipware requer Chipware Socket ou Neuroport (Shard Socket) instalado.',
+      };
+    }
+  }
+
+  // Skinweave & Subdermal Armor are mutually exclusive (Core p. 363)
+  if (SUBDERMAL_ARMOR_IDS.has(candidate.id) && active.some((c) => SUBDERMAL_ARMOR_IDS.has(c.itemId))) {
+    return {
+      allowed: false,
+      reason: 'Skinweave e Subdermal Armor não podem ser instalados simultaneamente.',
+    };
+  }
+
+  // Grafted Muscle & Bone Lace: max 2 installations (Core p. 362)
+  const graftedCount = active.filter((c) => c.itemId === 'cw-grafted-muscle-bone-lace').length;
+  if (candidate.id === 'cw-grafted-muscle-bone-lace' && graftedCount >= 2) {
+    return {
+      allowed: false,
+      reason: 'Limite máximo atingido: Grafted Muscle & Bone Lace pode ser instalado até 2×.',
+    };
+  }
+
+  // Linear Frame Sigma requires BODY >= 6 + 1x Grafted Muscle & Bone Lace
+  if (candidate.id === 'cw-linear-frame-sigma') {
+    if (graftedCount < 1) {
+      return {
+        allowed: false,
+        reason: 'Linear Frame Σ requer pelo menos 1× Grafted Muscle & Bone Lace instalado.',
+      };
+    }
+    if (options?.baseBody !== undefined && options.baseBody < 6) {
+      return {
+        allowed: false,
+        reason: 'Linear Frame Σ requer CORPO (BODY) base mínimo 6.',
+      };
+    }
+  }
+
+  // Linear Frame Beta requires BODY >= 8 + 2x Grafted Muscle & Bone Lace
+  if (candidate.id === 'cw-linear-frame-beta') {
+    if (graftedCount < 2) {
+      return {
+        allowed: false,
+        reason: 'Linear Frame β requer 2× Grafted Muscle & Bone Lace instalados.',
+      };
+    }
+    if (options?.baseBody !== undefined && options.baseBody < 8) {
+      return {
+        allowed: false,
+        reason: 'Linear Frame β requer CORPO (BODY) base mínimo 8.',
+      };
+    }
+  }
+
+  // Sensory Array requires Cyberaudio Suite
+  if (
+    candidate.id === 'cw-sensory-array' &&
+    !active.some((c) => c.itemId === 'cw-cyberaudio-suite')
+  ) {
+    return {
+      allowed: false,
+      reason: 'Sensory Array requer Cyberaudio Suite instalada.',
+    };
+  }
+
+  // Cyberleg specific options
+  const cyberlegCount = active.filter((c) => c.itemId === 'cw-cyberleg').length;
+  if (TWO_CYBERLEG_REQUIRED_IDS.has(candidate.id) && cyberlegCount < 2) {
+    return {
+      allowed: false,
+      reason: `${candidate.name} requer 2 Cyberlegs instaladas.`,
+    };
+  }
+  if (ONE_CYBERLEG_REQUIRED_IDS.has(candidate.id) && cyberlegCount < 1) {
+    return {
+      allowed: false,
+      reason: `${candidate.name} requer pelo menos 1 Cyberleg instalada.`,
     };
   }
 
@@ -182,12 +296,17 @@ export function validateCyberwareInstallation(
     if (pool.available < candidate.optionSlotsUsed) {
       return {
         allowed: false,
-        reason: `Slots insuficientes em ${pool.label}: precisa de ${candidate.optionSlotsUsed}, disponível ${pool.available}.`,
+        reason: `Espaços insuficientes em ${pool.label}: precisa de ${candidate.optionSlotsUsed}, disponível ${pool.available}.`,
       };
     }
   }
 
   return { allowed: true };
+}
+
+export function getCyberwareInitiativeBonus(installed: CharacterCyberwareRecord[]): number {
+  const active = installed.filter((c) => c.installed);
+  return active.some((c) => c.itemId === 'cw-kerenzikov') ? 2 : 0;
 }
 
 export interface NeuroportDefenseSummary {
