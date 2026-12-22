@@ -1542,6 +1542,31 @@ button {
   border-radius: var(--radius-sm);
 }
 
+/* Neuroport Architecture Floors */
+.neuroport-floors {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.neuroport-floor-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.5rem 0.7rem;
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent-primary);
+  border-radius: var(--radius-sm);
+  font-size: 0.86rem;
+}
+
+.neuroport-floor-row strong {
+  flex: 1;
+  color: var(--text-primary);
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 768px) {
   .app-sidebar {

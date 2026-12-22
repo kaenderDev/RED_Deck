@@ -149,6 +149,14 @@ describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
     await waitFor(() => {
       expect(screen.getByText(/2\/3 \(DV8\)/i)).toBeInTheDocument();
     });
+
+    // Open Netrunning & Quickhacks tab, verify 50m range & Neuroport architecture, execute Synapse Burnout
+    fireEvent.click(screen.getByRole('tab', { name: /Rede & Quickhacks/i }));
+    expect(screen.getByText('50m')).toBeInTheDocument();
+    expect(screen.getByText(/Control Node — Holophone/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Executar Quickhack Synapse Burnout/i }));
+    expect(screen.getByRole('complementary', { name: /Rolador de Dados/i })).toBeInTheDocument();
   });
 
   it('redirects unknown routes back to Characters', () => {

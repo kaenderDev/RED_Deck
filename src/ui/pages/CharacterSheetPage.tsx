@@ -16,6 +16,7 @@ import {
   Sliders,
   Sparkles,
   TrendingUp,
+  Wifi,
   Zap,
 } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
@@ -25,8 +26,11 @@ import {
   hydrateLifepathFromRecords,
   serializeLifepathToRecords,
   type CriticalInjuryDefinition,
+  type CyberdeckDefinition,
+  type CyberdeckHardwareDefinition,
   type CyberwareDefinition,
   type LifepathState,
+  type ProgramDefinition,
   type SkillCategory,
 } from '@data/index';
 import {
@@ -63,6 +67,7 @@ import { CombatSheetTab } from '@ui/components/CombatSheetTab';
 import { CyberwareSheetTab } from '@ui/components/CyberwareSheetTab';
 import { DiceRollerDrawer } from '@ui/components/DiceRollerDrawer';
 import { LifepathEditor } from '@ui/components/LifepathEditor';
+import { NetrunningSheetTab } from '@ui/components/NetrunningSheetTab';
 import { RoleAbilitiesPanel } from '@ui/components/RoleAbilitiesPanel';
 import { useDatabase } from '@ui/context/DatabaseContext';
 
@@ -70,6 +75,7 @@ type SheetTab =
   | 'overview'
   | 'combat'
   | 'cyberware'
+  | 'netrunning'
   | 'roles'
   | 'progression'
   | 'equipment'
@@ -79,6 +85,7 @@ const SHEET_TABS: Array<{ id: SheetTab; label: string }> = [
   { id: 'overview', label: 'STATs & Perícias' },
   { id: 'combat', label: 'Combate' },
   { id: 'cyberware', label: 'Cyberware & Humanidade' },
+  { id: 'netrunning', label: 'Rede & Quickhacks' },
   { id: 'roles', label: 'Habilidades de Role' },
   { id: 'progression', label: 'Evolução & Reputação' },
   { id: 'equipment', label: 'Inventário' },
@@ -202,6 +209,7 @@ export function CharacterSheetPage() {
 
   const maxLuck = derived.effectiveStats.LUCK;
   const soloRole = character.roles.find((r) => r.roleName === 'Solo');
+  const netrunnerRole = character.roles.find((r) => r.roleName === 'Netrunner');
   const soloBonuses = soloRole
     ? calculateSoloCombatAwareness(soloRole.rank, parseSoloAllocation(soloRole.details)).bonuses
     : null;
@@ -458,6 +466,88 @@ export function CharacterSheetPage() {
         ? `Sandevistan ativado em Ciberpsicose Extrema! -${result.humanityLost} HL e -${result.directHpDamage} HP direto.`
         : `Sandevistan Experimental ativado (-${result.humanityLost} HL · Humanidade: ${result.nextHumanity}).`,
     );
+  }
+
+  async function handleSetCyberdeck(deck: CyberdeckDefinition | null) {
+    if (!character) return;
+    const withoutDeck = character.netrunning.filter((e) => e.entryType !== 'cyberdeck');
+    const nextNetrunning = deck
+      ? [
+          {
+            entryType: 'cyberdeck' as const,
+            itemId: deck.id,
+            name: deck.name,
+            tier: deck.quality,
+            rezMax: null,
+            rezCurrent: null,
+            active: true,
+            details: { totalSlots: deck.totalSlots },
+          },
+          ...withoutDeck,
+        ]
+      : withoutDeck;
+    await patchCharacter(
+      { netrunning: nextNetrunning },
+      deck ? `Cyberdeck equipado: ${deck.name}.` : 'Cyberdeck removido.',
+    );
+  }
+
+  async function handleAddProgram(prog: ProgramDefinition) {
+    if (!character) return;
+    const nextNetrunning = [
+      ...character.netrunning,
+      {
+        entryType: 'program' as const,
+        itemId: prog.id,
+        name: prog.name,
+        tier: prog.programClass,
+        rezMax: prog.rez ?? null,
+        rezCurrent: prog.rez ?? null,
+        active: prog.programClass === 'Booster' || prog.programClass === 'Defender',
+        details: { atk: prog.atk, def: prog.def, effect: prog.effect },
+      },
+    ];
+    await patchCharacter({ netrunning: nextNetrunning }, `Programa instalado: ${prog.name}.`);
+  }
+
+  async function handleAddHardware(hw: CyberdeckHardwareDefinition) {
+    if (!character) return;
+    const nextNetrunning = [
+      ...character.netrunning,
+      {
+        entryType: 'hardware' as const,
+        itemId: hw.id,
+        name: hw.name,
+        tier: null,
+        rezMax: null,
+        rezCurrent: null,
+        active: true,
+        details: { slotsRequired: hw.slotsRequired, effect: hw.effect },
+      },
+    ];
+    await patchCharacter({ netrunning: nextNetrunning }, `Hardware instalado: ${hw.name}.`);
+  }
+
+  async function handleToggleProgramActive(entryId: string) {
+    if (!character) return;
+    const nextNetrunning = character.netrunning.map((e) =>
+      e.id === entryId ? { ...e, active: !e.active } : e,
+    );
+    await patchCharacter({ netrunning: nextNetrunning });
+  }
+
+  async function handleAdjustProgramRez(entryId: string, nextRez: number) {
+    if (!character) return;
+    const nextNetrunning = character.netrunning.map((e) =>
+      e.id === entryId ? { ...e, rezCurrent: nextRez } : e,
+    );
+    await patchCharacter({ netrunning: nextNetrunning });
+  }
+
+  async function handleRemoveNetrunningEntry(entryId: string, name: string) {
+    if (!character) return;
+    const nextNetrunning = character.netrunning.filter((e) => e.id !== entryId);
+    await patchCharacter({ netrunning: nextNetrunning }, `${name} removido do Cyberdeck.`);
   }
 
   function handleAttackWeaponItem(item: CharacterItemRecord) {
@@ -850,6 +940,7 @@ export function CharacterSheetPage() {
             {tab.id === 'overview' && <Sliders size={14} aria-hidden="true" />}
             {tab.id === 'combat' && <Crosshair size={14} aria-hidden="true" />}
             {tab.id === 'cyberware' && <Cpu size={14} aria-hidden="true" />}
+            {tab.id === 'netrunning' && <Wifi size={14} aria-hidden="true" />}
             {tab.id === 'roles' && <Shield size={14} aria-hidden="true" />}
             {tab.id === 'progression' && <TrendingUp size={14} aria-hidden="true" />}
             {tab.id === 'equipment' && <Backpack size={14} aria-hidden="true" />}
@@ -1136,7 +1227,32 @@ export function CharacterSheetPage() {
         />
       )}
 
-      {/* TAB 4: Role Abilities */}
+      {/* TAB 4: Netrunning & Quickhacking */}
+      {activeTab === 'netrunning' && (
+        <NetrunningSheetTab
+          interfaceRank={netrunnerRole?.rank ?? 0}
+          willValue={derived.effectiveStats.WILL}
+          concentrationLevel={skillMap.get('concentration')?.level ?? 0}
+          cyberware={character.cyberware}
+          netrunning={character.netrunning}
+          onSetCyberdeck={handleSetCyberdeck}
+          onAddProgram={handleAddProgram}
+          onAddHardware={handleAddHardware}
+          onToggleProgramActive={handleToggleProgramActive}
+          onAdjustProgramRez={handleAdjustProgramRez}
+          onRemoveNetrunningEntry={handleRemoveNetrunningEntry}
+          onRollNetAction={(params) =>
+            void executeCheckRoll({
+              label: params.label,
+              statValue: params.statValue,
+              modifier: params.modifier,
+              dv: params.dv,
+            })
+          }
+        />
+      )}
+
+      {/* TAB 5: Role Abilities */}
       {activeTab === 'roles' && (
         <RoleAbilitiesPanel
           roles={character.roles}
