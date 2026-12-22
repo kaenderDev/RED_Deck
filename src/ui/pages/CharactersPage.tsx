@@ -3,6 +3,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileJson,
   FolderPlus,
   Plus,
   Search,
@@ -14,12 +15,14 @@ import { Link } from 'react-router-dom';
 import { ALL_ROLE_NAMES, type RoleName } from '@db/index';
 import { calculateWoundState, SETTING_INFO } from '@rules/index';
 import { useDatabase } from '@ui/context/DatabaseContext';
+import { downloadCharacterJson } from '@ui/utils/printCharacterPdf';
 
 export function CharactersPage() {
   const { store, ready, error, revision, notifyMutation, exportSqliteFile, importSqliteFile } =
     useDatabase();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const jsonInputRef = useRef<HTMLInputElement>(null);
 
   const [search, setSearch] = useState('');
   const [campaignFilter, setCampaignFilter] = useState<string>('all');
@@ -153,6 +156,37 @@ export function CharactersPage() {
         text: err instanceof Error ? err.message : 'Não foi possível importar o backup.',
       });
     }
+  }
+
+  async function handleImportJsonChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setFeedback(null);
+    try {
+      const text = await file.text();
+      const targetCampaign =
+        campaignFilter !== 'all' && campaignFilter !== 'unassigned' ? campaignFilter : null;
+      const imported = await store.characters.importFromJson(text, targetCampaign);
+      notifyMutation();
+      setFeedback({
+        kind: 'info',
+        text: `Ficha "${imported.handle}" importada com sucesso a partir de "${file.name}".`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Não foi possível importar o arquivo JSON.',
+      });
+    }
+  }
+
+  function handleExportCharacterJson(characterId: string) {
+    const full = store.characters.getById(characterId);
+    if (!full) return;
+    downloadCharacterJson(full);
+    setFeedback({ kind: 'info', text: `Ficha "${full.handle}" exportada em JSON.` });
   }
 
   return (
@@ -329,8 +363,26 @@ export function CharactersPage() {
             type="button"
             className="btn-secondary"
             disabled={!ready}
+            onClick={() => jsonInputRef.current?.click()}
+            title="Importar ficha individual em JSON"
+          >
+            <FileJson size={15} aria-hidden="true" />
+            Importar JSON
+          </button>
+          <input
+            ref={jsonInputRef}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={handleImportJsonChange}
+          />
+
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={!ready}
             onClick={exportSqliteFile}
-            title="Baixar backup completo da mesa"
+            title="Baixar backup completo da mesa (.sqlite)"
           >
             <Download size={15} aria-hidden="true" />
             Exportar Backup
@@ -341,7 +393,7 @@ export function CharactersPage() {
             className="btn-secondary"
             disabled={!ready}
             onClick={() => fileInputRef.current?.click()}
-            title="Carregar backup salvo da mesa"
+            title="Carregar backup salvo da mesa (.sqlite)"
           >
             <Upload size={15} aria-hidden="true" />
             Importar Backup
@@ -475,6 +527,15 @@ export function CharactersPage() {
                     >
                       <ExternalLink size={15} aria-hidden="true" />
                     </Link>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      title="Exportar ficha em JSON"
+                      aria-label={`Exportar JSON de ${char.handle}`}
+                      onClick={() => handleExportCharacterJson(char.id)}
+                    >
+                      <FileJson size={15} aria-hidden="true" />
+                    </button>
                     <button
                       type="button"
                       className="icon-btn"

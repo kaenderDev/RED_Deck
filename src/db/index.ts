@@ -4,6 +4,7 @@ import { RedDeckDatabase } from './sqliteClient';
 import type { DatabaseStatus } from './types';
 
 export * from './types';
+export * from './portability';
 export { CURRENT_SCHEMA_VERSION, MIGRATIONS } from './migrations';
 export {
   createDefaultPersistence,

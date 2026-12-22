@@ -1,5 +1,6 @@
 import { calculateMaxHp, type Era } from '@rules/index';
 import type { BindParams } from 'sql.js';
+import { parseAndValidateCharacterJson } from './portability';
 import type { RedDeckDatabase } from './sqliteClient';
 import {
   ALL_STAT_KEYS,
@@ -1023,6 +1024,222 @@ export class CharacterRepository {
 
   async moveToCampaign(id: string, campaignId: string | null): Promise<CharacterRecord> {
     return this.update(id, { campaignId });
+  }
+
+  async importFromJson(rawText: string, campaignId: string | null = null): Promise<CharacterRecord> {
+    const parsed = parseAndValidateCharacterJson(rawText);
+    if (!parsed.valid) {
+      throw new Error(parsed.error);
+    }
+
+    const source = parsed.character;
+    const newId = createId();
+    const now = new Date().toISOString();
+
+    const cyberwareIdMap = new Map<string, string>();
+    for (const cw of source.cyberware) {
+      cyberwareIdMap.set(cw.id, createId());
+    }
+
+    this.db.transaction(() => {
+      this.db.execute(
+        `INSERT INTO characters (
+          id, campaign_id, handle, real_name, era, portrait_url, primary_role,
+          current_hp, current_luck, current_humanity, max_humanity_modifier,
+          eurobucks, improvement_points, reputation, lifestyle, housing, notes,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          newId,
+          campaignId,
+          source.handle,
+          source.realName,
+          source.era,
+          source.portraitUrl,
+          source.primaryRole,
+          source.currentHp,
+          source.currentLuck,
+          source.currentHumanity,
+          source.maxHumanityModifier,
+          source.eurobucks,
+          source.improvementPoints,
+          source.reputation,
+          source.lifestyle,
+          source.housing,
+          source.notes,
+          now,
+          now,
+        ],
+      );
+
+      for (const role of source.roles) {
+        this.db.execute(
+          `INSERT INTO character_roles (id, character_id, role_name, rank, is_primary, details_json)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [
+            createId(),
+            newId,
+            role.roleName,
+            role.rank,
+            role.isPrimary ? 1 : 0,
+            JSON.stringify(role.details ?? {}),
+          ],
+        );
+      }
+
+      for (const statKey of ALL_STAT_KEYS) {
+        const stat = source.stats[statKey];
+        this.db.execute(
+          `INSERT INTO character_stats (character_id, stat_key, base_value, temp_modifier)
+           VALUES (?, ?, ?, ?)`,
+          [newId, statKey, stat.baseValue, stat.tempModifier],
+        );
+      }
+
+      for (const skill of source.skills) {
+        this.db.execute(
+          `INSERT INTO character_skills (id, character_id, skill_id, level, is_double_cost, temp_modifier)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [
+            createId(),
+            newId,
+            skill.skillId,
+            skill.level,
+            skill.isDoubleCost ? 1 : 0,
+            skill.tempModifier ?? 0,
+          ],
+        );
+      }
+
+      for (const entry of source.lifepath) {
+        this.db.execute(
+          `INSERT INTO character_lifepath (id, character_id, section, field_key, value, notes)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [createId(), newId, entry.section, entry.fieldKey, entry.value, entry.notes ?? ''],
+        );
+      }
+
+      const sortedCyberware = [...source.cyberware].sort((a, b) => {
+        if (!a.parentCyberwareId && b.parentCyberwareId) return -1;
+        if (a.parentCyberwareId && !b.parentCyberwareId) return 1;
+        return 0;
+      });
+
+      for (const cw of sortedCyberware) {
+        const mappedId = cyberwareIdMap.get(cw.id) ?? createId();
+        const mappedParentId = cw.parentCyberwareId
+          ? (cyberwareIdMap.get(cw.parentCyberwareId) ?? null)
+          : null;
+        this.db.execute(
+          `INSERT INTO character_cyberware (
+            id, character_id, item_id, name, category, era,
+            is_borgware, is_free_creation, parent_cyberware_id,
+            option_slots_used, option_slots_provided, humanity_loss,
+            max_humanity_penalty, installed, details_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            mappedId,
+            newId,
+            cw.itemId,
+            cw.name,
+            cw.category,
+            cw.era,
+            cw.isBorgware ? 1 : 0,
+            cw.isFreeCreation ? 1 : 0,
+            mappedParentId,
+            cw.optionSlotsUsed ?? 0,
+            cw.optionSlotsProvided ?? 0,
+            cw.humanityLoss ?? 0,
+            cw.maxHumanityPenalty ?? 0,
+            cw.installed ? 1 : 0,
+            JSON.stringify(cw.details ?? {}),
+          ],
+        );
+      }
+
+      for (const item of source.items) {
+        this.db.execute(
+          `INSERT INTO character_items (
+            id, character_id, item_id, name, item_type, era,
+            quantity, equipped, is_homebrew, sp_max, sp_current,
+            ammo_current, ammo_max, ammo_type, rebuild_type, details_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            createId(),
+            newId,
+            item.itemId,
+            item.name,
+            item.itemType,
+            item.era,
+            item.quantity ?? 1,
+            item.equipped ? 1 : 0,
+            item.isHomebrew ? 1 : 0,
+            item.spMax ?? null,
+            item.spCurrent ?? null,
+            item.ammoCurrent ?? null,
+            item.ammoMax ?? null,
+            item.ammoType ?? null,
+            item.rebuildType ?? 'none',
+            JSON.stringify(item.details ?? {}),
+          ],
+        );
+      }
+
+      for (const entry of source.netrunning) {
+        this.db.execute(
+          `INSERT INTO character_netrunning (
+            id, character_id, entry_type, item_id, name, tier,
+            rez_max, rez_current, active, details_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            createId(),
+            newId,
+            entry.entryType,
+            entry.itemId,
+            entry.name,
+            entry.tier ?? null,
+            entry.rezMax ?? null,
+            entry.rezCurrent ?? null,
+            entry.active ? 1 : 0,
+            JSON.stringify(entry.details ?? {}),
+          ],
+        );
+      }
+
+      for (const injury of source.injuries) {
+        this.db.execute(
+          `INSERT INTO character_injuries (
+            id, character_id, location, injury_id, name, status, effect_summary, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            createId(),
+            newId,
+            injury.location,
+            injury.injuryId,
+            injury.name,
+            injury.status,
+            injury.effectSummary ?? '',
+            injury.createdAt ?? now,
+          ],
+        );
+      }
+
+      for (const log of source.humanityLog) {
+        this.db.execute(
+          `INSERT INTO character_humanity_log (
+            id, character_id, delta, reason, source_type, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?)`,
+          [createId(), newId, log.delta, log.reason, log.sourceType, log.createdAt ?? now],
+        );
+      }
+    });
+
+    await this.db.persist();
+    const imported = this.getById(newId);
+    if (!imported) {
+      throw new Error('Falha ao carregar personagem importado.');
+    }
+    return imported;
   }
 
   async delete(id: string): Promise<boolean> {

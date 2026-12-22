@@ -8,7 +8,9 @@ import {
   Cpu,
   Crosshair,
   Dices,
+  Download,
   Plus,
+  Printer,
   RotateCcw,
   Search,
   Shield,
@@ -79,6 +81,7 @@ import { LifepathEditor } from '@ui/components/LifepathEditor';
 import { NetrunningSheetTab } from '@ui/components/NetrunningSheetTab';
 import { RoleAbilitiesPanel } from '@ui/components/RoleAbilitiesPanel';
 import { useDatabase } from '@ui/context/DatabaseContext';
+import { downloadCharacterJson, exportCharacterToPdf } from '@ui/utils/printCharacterPdf';
 
 type SheetTab =
   | 'overview'
@@ -1049,6 +1052,24 @@ export function CharacterSheetPage() {
         </Link>
 
         <div className="header-actions">
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => exportCharacterToPdf(character)}
+            title="Gerar ficha limpa e imprimível (PDF)"
+          >
+            <Printer size={14} aria-hidden="true" />
+            Exportar PDF
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => downloadCharacterJson(character)}
+            title="Baixar ficha individual em JSON"
+          >
+            <Download size={14} aria-hidden="true" />
+            Exportar JSON
+          </button>
           <button type="button" className="btn-secondary" onClick={handleRollInitiative}>
             <Zap size={14} aria-hidden="true" />
             Iniciativa
