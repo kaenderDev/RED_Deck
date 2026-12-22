@@ -177,6 +177,43 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_character_transactions_char ON character_transactions(character_id);
     `,
   },
+  {
+    version: 3,
+    description: 'Add Encounter & Combat Tracker tables persisted in SQLite',
+    upSql: `
+      CREATE TABLE IF NOT EXISTS encounters (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        round INTEGER NOT NULL DEFAULT 1,
+        active_turn_index INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS encounter_participants (
+        id TEXT PRIMARY KEY,
+        encounter_id TEXT NOT NULL REFERENCES encounters(id) ON DELETE CASCADE,
+        character_id TEXT NULL REFERENCES characters(id) ON DELETE SET NULL,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'npc' CHECK (kind IN ('pc', 'npc')),
+        ref_stat INTEGER NOT NULL DEFAULT 6,
+        initiative INTEGER NOT NULL DEFAULT 0,
+        hp_current INTEGER NOT NULL DEFAULT 25,
+        hp_max INTEGER NOT NULL DEFAULT 25,
+        sp_current INTEGER NOT NULL DEFAULT 7,
+        sp_max INTEGER NOT NULL DEFAULT 7,
+        move_stat INTEGER NOT NULL DEFAULT 5,
+        has_sandevistan INTEGER NOT NULL DEFAULT 0 CHECK (has_sandevistan IN (0, 1)),
+        sandevistan_used INTEGER NOT NULL DEFAULT 0 CHECK (sandevistan_used IN (0, 1)),
+        conditions_json TEXT NOT NULL DEFAULT '[]',
+        injuries_json TEXT NOT NULL DEFAULT '[]',
+        weapon_summary TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT ''
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_encounter_participants_enc ON encounter_participants(encounter_id);
+    `,
+  },
 ];
 
 export const CURRENT_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

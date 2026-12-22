@@ -1584,6 +1584,11 @@ button {
   border-radius: var(--radius-sm);
 }
 
+.encounter-row.is-active-turn {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 1px var(--accent-border), 0 0 18px var(--accent-glow);
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 768px) {
   .app-sidebar {

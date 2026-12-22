@@ -18,3 +18,4 @@ export * from './combat';
 export * from './cyberware';
 export * from './netrunning';
 export * from './weapons2077';
+export * from './encounter';

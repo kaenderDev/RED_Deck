@@ -190,6 +190,53 @@ export interface CharacterTransactionRecord {
   createdAt: string;
 }
 
+export type ParticipantKind = 'pc' | 'npc';
+
+export interface EncounterCondition {
+  id: string;
+  label: string;
+  roundsRemaining: number;
+}
+
+export interface EncounterInjuryEntry {
+  id: string;
+  injuryId: string;
+  name: string;
+  location: InjuryLocation;
+  effectSummary: string;
+}
+
+export interface EncounterParticipantRecord {
+  id: string;
+  encounterId: string;
+  characterId: string | null;
+  name: string;
+  kind: ParticipantKind;
+  refStat: number;
+  initiative: number;
+  hpCurrent: number;
+  hpMax: number;
+  spCurrent: number;
+  spMax: number;
+  moveStat: number;
+  hasSandevistan: boolean;
+  sandevistanUsed: boolean;
+  conditions: EncounterCondition[];
+  injuries: EncounterInjuryEntry[];
+  weaponSummary: string;
+  notes: string;
+}
+
+export interface EncounterRecord {
+  id: string;
+  name: string;
+  round: number;
+  activeTurnIndex: number;
+  createdAt: string;
+  updatedAt: string;
+  participants: EncounterParticipantRecord[];
+}
+
 export interface CharacterSummary {
   id: string;
   campaignId: string | null;

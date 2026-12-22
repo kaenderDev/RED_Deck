@@ -222,6 +222,43 @@ describe('RED_Deck App Shell & Characters UI (Night City 2077)', () => {
     expect(screen.getByText(/Nyx Custom Railgun · Homebrew/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Carregar Tech \(Move Action\)/i }));
     expect(screen.getByText(/Carregada \(20\/20 rd\)/i)).toBeInTheDocument();
+
+    // Navigate to Encounter & Combat Tracker, create encounter, import Nyx + Booster Ganger, apply damage, advance round, and sync HP/SP back to sheet
+    fireEvent.click(screen.getAllByRole('link', { name: /^Combate$/i })[0]);
+    expect(screen.getByRole('heading', { name: /Combate & Encontros/i })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Nome do novo encontro/i), {
+      target: { value: 'Tiroteio no Afterlife' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Novo Encontro/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Tiroteio no Afterlife · Rodada 1/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Importar PC/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Ativar Sandevistan para Nyx/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /\+ Adicionar NPC/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Ativar Sandevistan para Booster Ganger/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Rolar Iniciativa \(Todos\)/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Iniciativa \(REF \+ 1d10\) rolada/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Ativar Sandevistan para Nyx/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Sandevistan ativado! Nyx saltou para o topo/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Sincronizar Fichas \(HP\/SP\)/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Sincronizado HP, SP e Ferimentos Críticos para 1 ficha/i)).toBeInTheDocument();
+    });
   });
 
   it('redirects unknown routes back to Characters', () => {

@@ -1,5 +1,10 @@
 import { createDefaultPersistence, MemoryPersistence, type BinaryPersistenceAdapter } from './persistence';
-import { CampaignRepository, CharacterRepository, TransactionRepository } from './repositories';
+import {
+  CampaignRepository,
+  CharacterRepository,
+  EncounterRepository,
+  TransactionRepository,
+} from './repositories';
 import { RedDeckDatabase } from './sqliteClient';
 import type { DatabaseStatus } from './types';
 
@@ -13,19 +18,26 @@ export {
   type BinaryPersistenceAdapter,
 } from './persistence';
 export { isValidSqliteBytes, RedDeckDatabase } from './sqliteClient';
-export { CampaignRepository, CharacterRepository, TransactionRepository } from './repositories';
+export {
+  CampaignRepository,
+  CharacterRepository,
+  EncounterRepository,
+  TransactionRepository,
+} from './repositories';
 
 export class RedDeckStore {
   readonly database: RedDeckDatabase;
   readonly campaigns: CampaignRepository;
   readonly characters: CharacterRepository;
   readonly transactions: TransactionRepository;
+  readonly encounters: EncounterRepository;
 
   constructor(persistence: BinaryPersistenceAdapter = createDefaultPersistence()) {
     this.database = new RedDeckDatabase(persistence);
     this.campaigns = new CampaignRepository(this.database);
     this.characters = new CharacterRepository(this.database);
     this.transactions = new TransactionRepository(this.database);
+    this.encounters = new EncounterRepository(this.database);
   }
 
   async init(): Promise<void> {

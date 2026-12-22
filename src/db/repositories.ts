@@ -21,11 +21,16 @@ import {
   type CreateCampaignInput,
   type CreateCharacterInput,
   type CyberwareCategory,
+  type EncounterCondition,
+  type EncounterInjuryEntry,
+  type EncounterParticipantRecord,
+  type EncounterRecord,
   type HumanitySourceType,
   type InjuryLocation,
   type InjuryStatus,
   type ItemType,
   type NetrunningEntryType,
+  type ParticipantKind,
   type RebuildType,
   type RoleName,
   type StatKey,
@@ -1305,5 +1310,182 @@ export class TransactionRepository {
     );
     await this.db.persist();
     return record;
+  }
+}
+
+function parseJsonArray<T>(raw: unknown): T[] {
+  if (typeof raw !== 'string' || !raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export class EncounterRepository {
+  private readonly db: RedDeckDatabase;
+
+  constructor(db: RedDeckDatabase) {
+    this.db = db;
+  }
+
+  private getParticipants(encounterId: string): EncounterParticipantRecord[] {
+    const rows = this.db.queryAll<Record<string, unknown>>(
+      `SELECT id, encounter_id, character_id, name, kind, ref_stat, initiative,
+              hp_current, hp_max, sp_current, sp_max, move_stat,
+              has_sandevistan, sandevistan_used, conditions_json, injuries_json,
+              weapon_summary, notes
+       FROM encounter_participants
+       WHERE encounter_id = ?
+       ORDER BY initiative DESC, ref_stat DESC, name ASC`,
+      [encounterId],
+    );
+    return rows.map((row) => ({
+      id: String(row.id),
+      encounterId: String(row.encounter_id),
+      characterId: row.character_id ? String(row.character_id) : null,
+      name: String(row.name),
+      kind: String(row.kind) as ParticipantKind,
+      refStat: Number(row.ref_stat),
+      initiative: Number(row.initiative),
+      hpCurrent: Number(row.hp_current),
+      hpMax: Number(row.hp_max),
+      spCurrent: Number(row.sp_current),
+      spMax: Number(row.sp_max),
+      moveStat: Number(row.move_stat),
+      hasSandevistan: Number(row.has_sandevistan) === 1,
+      sandevistanUsed: Number(row.sandevistan_used) === 1,
+      conditions: parseJsonArray<EncounterCondition>(row.conditions_json),
+      injuries: parseJsonArray<EncounterInjuryEntry>(row.injuries_json),
+      weaponSummary: String(row.weapon_summary ?? ''),
+      notes: String(row.notes ?? ''),
+    }));
+  }
+
+  list(): EncounterRecord[] {
+    const rows = this.db.queryAll<Record<string, unknown>>(
+      `SELECT id, name, round, active_turn_index, created_at, updated_at
+       FROM encounters
+       ORDER BY updated_at DESC, name ASC`,
+    );
+    return rows.map((row) => {
+      const id = String(row.id);
+      return {
+        id,
+        name: String(row.name),
+        round: Number(row.round),
+        activeTurnIndex: Number(row.active_turn_index),
+        createdAt: String(row.created_at),
+        updatedAt: String(row.updated_at),
+        participants: this.getParticipants(id),
+      };
+    });
+  }
+
+  getById(id: string): EncounterRecord | null {
+    const row = this.db.queryOne<Record<string, unknown>>(
+      `SELECT id, name, round, active_turn_index, created_at, updated_at
+       FROM encounters
+       WHERE id = ?`,
+      [id],
+    );
+    if (!row) return null;
+    return {
+      id: String(row.id),
+      name: String(row.name),
+      round: Number(row.round),
+      activeTurnIndex: Number(row.active_turn_index),
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+      participants: this.getParticipants(id),
+    };
+  }
+
+  async create(name: string): Promise<EncounterRecord> {
+    const cleanName = name.trim();
+    if (!cleanName) {
+      throw new Error('Nome do encontro é obrigatório.');
+    }
+    const now = new Date().toISOString();
+    const id = createId();
+    this.db.execute(
+      `INSERT INTO encounters (id, name, round, active_turn_index, created_at, updated_at)
+       VALUES (?, ?, 1, 0, ?, ?)`,
+      [id, cleanName, now, now],
+    );
+    await this.db.persist();
+    return {
+      id,
+      name: cleanName,
+      round: 1,
+      activeTurnIndex: 0,
+      createdAt: now,
+      updatedAt: now,
+      participants: [],
+    };
+  }
+
+  async save(
+    encounter: Pick<EncounterRecord, 'id' | 'name' | 'round' | 'activeTurnIndex'> & {
+      participants: Array<Omit<EncounterParticipantRecord, 'encounterId' | 'id'> & { id?: string }>;
+    },
+  ): Promise<EncounterRecord> {
+    const now = new Date().toISOString();
+    this.db.transaction(() => {
+      this.db.execute(
+        `UPDATE encounters
+         SET name = ?, round = ?, active_turn_index = ?, updated_at = ?
+         WHERE id = ?`,
+        [encounter.name.trim(), Math.max(1, encounter.round), Math.max(0, encounter.activeTurnIndex), now, encounter.id],
+      );
+
+      this.db.execute('DELETE FROM encounter_participants WHERE encounter_id = ?', [encounter.id]);
+      for (const p of encounter.participants) {
+        this.db.execute(
+          `INSERT INTO encounter_participants (
+            id, encounter_id, character_id, name, kind, ref_stat, initiative,
+            hp_current, hp_max, sp_current, sp_max, move_stat,
+            has_sandevistan, sandevistan_used, conditions_json, injuries_json,
+            weapon_summary, notes
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            p.id ?? createId(),
+            encounter.id,
+            p.characterId,
+            p.name,
+            p.kind,
+            p.refStat,
+            p.initiative,
+            p.hpCurrent,
+            p.hpMax,
+            p.spCurrent,
+            p.spMax,
+            p.moveStat,
+            p.hasSandevistan ? 1 : 0,
+            p.sandevistanUsed ? 1 : 0,
+            JSON.stringify(p.conditions ?? []),
+            JSON.stringify(p.injuries ?? []),
+            p.weaponSummary ?? '',
+            p.notes ?? '',
+          ],
+        );
+      }
+    });
+    await this.db.persist();
+    const updated = this.getById(encounter.id);
+    if (!updated) {
+      throw new Error('Falha ao salvar encontro.');
+    }
+    return updated;
+  }
+
+  async delete(id: string): Promise<boolean> {
+    this.db.execute('DELETE FROM encounters WHERE id = ?', [id]);
+    const deleted = this.db.getModifiedRowsCount() > 0;
+    if (deleted) {
+      await this.db.persist();
+    }
+    return deleted;
   }
 }
